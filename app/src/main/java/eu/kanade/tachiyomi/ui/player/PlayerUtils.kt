@@ -20,6 +20,7 @@ package eu.kanade.tachiyomi.ui.player
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.compose.ui.unit.IntSize
 import `is`.xyz.mpv.MPV
@@ -34,7 +35,31 @@ import logcat.logcat
 import kotlin.properties.ReadOnlyProperty
 import kotlin.reflect.KProperty
 
+// ANZ -->
+/**
+ * Para archivos de la memoria (SAF "externalstorage"), devuelve la ruta real (/storage/emulated/0/...)
+ * si se puede leer. Asi mpv abre el archivo por ruta y puede buscar libremente (necesario para
+ * MP4 con el indice al final), en vez de usar un descriptor fd:// que a veces no permite saltar.
+ */
+private fun Uri.realPathFromDocumentUri(): String? {
+    if (scheme != "content" || authority != "com.android.externalstorage.documents") return null
+    val docId = try {
+        DocumentsContract.getDocumentId(this)
+    } catch (_: Exception) {
+        return null
+    }
+    val parts = docId.split(":", limit = 2)
+    if (parts.size != 2) return null
+    val base = if (parts[0] == "primary") "/storage/emulated/0" else "/storage/${parts[0]}"
+    val file = java.io.File("$base/${parts[1]}")
+    return if (file.isFile && file.canRead()) file.path else null
+}
+// ANZ <--
+
 internal fun Uri.openContentFd(context: Context): String? {
+    // ANZ -->
+    realPathFromDocumentUri()?.let { return it }
+    // ANZ <--
     return context.contentResolver.openFileDescriptor(this, "r")?.detachFd()?.let { fd ->
         val path = Utils.findRealPath(fd)
         if (path != null && java.io.File(path).canRead()) {
