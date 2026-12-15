@@ -866,6 +866,9 @@ class PlayerActivity : BaseActivity() {
             MPV.mpvEvent.MPV_EVENT_END_FILE -> {
                 val errorNode = node.asMap()?.get("file_error") ?: return
                 var errorMessage = errorNode.asString() ?: "Error: File ended"
+                // ANZ -->
+                errorMessage += " [${lastLoadedUrl?.take(120)}]"
+                // ANZ <--
 
                 val httpError = playerObserver.httpError
                 if (!httpError.isNullOrEmpty()) {
@@ -1315,7 +1318,14 @@ class PlayerActivity : BaseActivity() {
      * which branch started the load. Keeping this in one place is what stops the torrent path from
      * inheriting the previous file's `sid`/`aid`.
      */
+    // ANZ -->
+    private var lastLoadedUrl: String? = null
+    // ANZ <--
+
     private fun loadFile(url: String, mpvArgs: List<Pair<String, String>> = emptyList()) {
+        // ANZ -->
+        lastLoadedUrl = url
+        // ANZ <--
         // We handle selecting these in the viewmodel
         val forcedOptions = listOf(
             Pair("sid", "no"),
