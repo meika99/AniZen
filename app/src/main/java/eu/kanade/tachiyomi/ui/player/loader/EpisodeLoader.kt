@@ -17,6 +17,7 @@ import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.anime.model.Anime
 import tachiyomi.domain.episode.model.Episode
 import tachiyomi.source.localanime.LocalAnimeSource
+import tachiyomi.source.localanime.io.Archive
 import tachiyomi.source.localanime.io.LocalAnimeSourceFileSystem
 import eu.kanade.tachiyomi.util.subtitles.StremioSubtitleResolver
 import uy.kohesive.injekt.Injekt
@@ -153,10 +154,20 @@ class EpisodeLoader {
             return try {
                 val (animeDirName, episodeName) = episode.url.split('/', limit = 2)
                 val fileSystem: LocalAnimeSourceFileSystem = Injekt.get()
-                val videoFile = fileSystem.getBaseDirectory()
-                    ?.findFile(animeDirName)
-                    ?.findFile(episodeName)
+                // ANZ -->
+                // Antes: findFile(episodeName) a ciegas. En una carpeta con .nomedia/cover/json podia
+                // devolver ".nomedia" y mpv decia "unrecognized file format". Ahora solo se acepta un video.
+                val animeDir = fileSystem.getBaseDirectory()?.findFile(animeDirName)
+                val dirFiles = animeDir?.listFiles().orEmpty()
+                val videos = dirFiles.filter { Archive.isSupported(it) }
+                val videoFile = videos.firstOrNull { it.name == episodeName }
+                    ?: videos.firstOrNull {
+                        it.name?.substringBeforeLast('.').equals(episodeName.substringBeforeLast('.'), true)
+                    }
+                    ?: videos.singleOrNull()
+                    ?: animeDir?.findFile(episodeName)?.takeIf { Archive.isSupported(it) }
                 val videoUri = videoFile!!.uri
+                // ANZ <--
 
                 val video = Video(
                     videoUri.toString(),
