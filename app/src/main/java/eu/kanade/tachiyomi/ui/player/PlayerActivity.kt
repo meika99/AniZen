@@ -884,6 +884,21 @@ class PlayerActivity : BaseActivity() {
                 // ANZ -->
                 errorMessage += " [${lastLoadedUrl?.take(120)}]"
                 errorMessage += "\n" + playerObserver.recentLogLines().joinToString("\n")
+                // Guarda el motivo completo en /AniZen/mpv_error.txt (el aviso en pantalla se corta)
+                try {
+                    val report = buildString {
+                        appendLine("error: ${errorNode.asString()}")
+                        appendLine("ruta: $lastLoadedUrl")
+                        appendLine("origen: $lastSourceUrl")
+                        appendLine("mpv: ${mpv.getPropertyString("mpv-version")}")
+                        appendLine("ffmpeg: ${mpv.getPropertyString("ffmpeg-version")}")
+                        appendLine("---- registro de mpv ----")
+                        playerObserver.recentLogLines(40).forEach { appendLine(it) }
+                    }
+                    java.io.File(android.os.Environment.getExternalStorageDirectory(), "AniZen/mpv_error.txt")
+                        .writeText(report)
+                } catch (_: Exception) {
+                }
                 // ANZ <--
 
                 val httpError = playerObserver.httpError

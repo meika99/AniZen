@@ -49,8 +49,8 @@ class PlayerObserver(val activity: PlayerActivity) :
         // ANZ -->
         if (level <= 50) {
             synchronized(recentLog) {
-                recentLog.addLast("$prefix: ${text.trim().take(160)}")
-                while (recentLog.size > 12) recentLog.removeFirst()
+                recentLog.addLast("$prefix: ${text.trim().take(300)}")
+                while (recentLog.size > 60) recentLog.removeFirst()
             }
         }
         // ANZ <--
