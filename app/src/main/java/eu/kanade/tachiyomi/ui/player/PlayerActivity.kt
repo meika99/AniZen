@@ -883,6 +883,7 @@ class PlayerActivity : BaseActivity() {
                 // ANZ <--
                 // ANZ -->
                 errorMessage += " [${lastLoadedUrl?.take(120)}]"
+                errorMessage += "\n" + playerObserver.recentLogLines().joinToString("\n")
                 // ANZ <--
 
                 val httpError = playerObserver.httpError

@@ -158,7 +158,12 @@ class AniyomiMPVView(context: Context, attributes: AttributeSet?) : BaseMPVView(
         if (decoderPreferences.useYUV420P().get()) {
             mpv?.setOptionString("vf", "format=yuv420p")
         }
-        mpv?.setOptionString("msg-level", "all=" + if (networkPreferences.verboseLogging().get()) "v" else "warn")
+        // ANZ -->
+        mpv?.setOptionString(
+            "msg-level",
+            if (networkPreferences.verboseLogging().get()) "all=v" else "all=warn,demux=v,lavf=v,ffmpeg=v,file=v",
+        )
+        // ANZ <--
 
         mpv?.setPropertyBoolean("input-default-bindings", true)
 
