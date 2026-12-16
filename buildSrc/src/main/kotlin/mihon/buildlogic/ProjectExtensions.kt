@@ -64,6 +64,10 @@ internal fun Project.configureAndroid(commonExtension: CommonExtension<*, *, *, 
                 "-Xcontext-receivers",
                 "-opt-in=kotlin.RequiresOptIn",
                 "-Xjvm-default=all-compatibility",
+                // ANZ -->
+                // aniyomi-mpv-lib v0.2.x esta compilada con Kotlin 2.4; asi el compilador 2.2 la acepta
+                "-Xskip-metadata-version-check",
+                // ANZ <--
             )
 
             // Treat all Kotlin warnings as errors (disabled by default)
