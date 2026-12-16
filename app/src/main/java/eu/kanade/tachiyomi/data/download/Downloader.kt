@@ -1516,7 +1516,7 @@ class Downloader(
             val session = FFmpegKit.executeWithArgumentsAsync(
                 ffmpegOptions,
                 {
-                    if (it.returnCode.isValueSuccess) {
+                    if (ReturnCode.isSuccess(it.getReturnCode())) {
                         // ANZ -->
                         download.progress = 100
                         // ANZ <--
@@ -1532,10 +1532,10 @@ class Downloader(
                         // ANZ -->
                         tmpFile.delete()
                         // ANZ <--
-                        if (it.returnCode.isValueCancel) {
+                        if (ReturnCode.isCancel(it.getReturnCode())) {
                             continuation.cancel()
                         } else {
-                            continuation.resumeWithException(Exception("FFmpeg failed: ${it.returnCode}"))
+                            continuation.resumeWithException(Exception("FFmpeg failed: ${it.getReturnCode()}"))
                         }
                     }
                 },
