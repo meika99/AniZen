@@ -152,6 +152,10 @@ android {
 
     packaging {
         jniLibs {
+            // ANZ -->
+            // aniyomi-mpv-lib v0.2.x y ffmpeg-kit traen cada uno su libc++_shared.so; nos quedamos con una
+            pickFirsts += "**/libc++_shared.so"
+            // ANZ <--
             keepDebugSymbols += listOf(
                 "libandroidx.graphics.path",
                 "libarchive-jni",
