@@ -867,6 +867,21 @@ class PlayerActivity : BaseActivity() {
                 val errorNode = node.asMap()?.get("file_error") ?: return
                 var errorMessage = errorNode.asString() ?: "Error: File ended"
                 // ANZ -->
+                // Si mpv no reconoce un archivo local abierto por fd://, reintenta una vez con un
+                // descriptor nuevo (posicion 0) y forzando el lector MP4/MOV, sin tocar el resto.
+                val sourceUrl = lastSourceUrl
+                if (!fdRetried && sourceUrl != null && sourceUrl.startsWith("content://") &&
+                    lastLoadedUrl?.startsWith("fd://") == true
+                ) {
+                    fdRetried = true
+                    val freshFd = sourceUrl.toUri().openContentFd(applicationContext)
+                    if (freshFd != null) {
+                        loadFile(freshFd, lastMpvArgs + listOf("demuxer-lavf-format" to "mov"))
+                        return
+                    }
+                }
+                // ANZ <--
+                // ANZ -->
                 errorMessage += " [${lastLoadedUrl?.take(120)}]"
                 // ANZ <--
 
@@ -1303,6 +1318,10 @@ class PlayerActivity : BaseActivity() {
                 videoUrl = newVideo.videoUrl
                 viewModel.updateVideo(newVideo)
             }
+            // Guardamos el origen para poder reintentar si mpv no reconoce el archivo por fd://
+            fdRetried = false
+            lastSourceUrl = videoUrl
+            lastMpvArgs = video.mpvArgs
             loadFile(parseVideoUrl(videoUrl)!!, video.mpvArgs)
             // ANZ <--
         }
@@ -1320,6 +1339,9 @@ class PlayerActivity : BaseActivity() {
      */
     // ANZ -->
     private var lastLoadedUrl: String? = null
+    private var lastSourceUrl: String? = null
+    private var lastMpvArgs: List<Pair<String, String>> = emptyList()
+    private var fdRetried = false
     // ANZ <--
 
     private fun loadFile(url: String, mpvArgs: List<Pair<String, String>> = emptyList()) {
