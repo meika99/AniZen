@@ -14,6 +14,7 @@ import tachiyomi.domain.anime.model.Anime
 import tachiyomi.domain.episode.model.Episode
 import tachiyomi.domain.storage.service.StorageManager
 import tachiyomi.i18n.MR
+import tachiyomi.source.localanime.io.Archive
 import tachiyomi.source.localanime.io.LocalAnimeSourceFileSystem
 import tachiyomi.source.localanime.isLocal
 import uy.kohesive.injekt.Injekt
@@ -128,7 +129,13 @@ class DownloadProvider(
     ): UniFile? {
         val animeDir = findAnimeDir(animeTitle, source)
         if (source.isLocal()) {
-            return animeDir?.listFiles().orEmpty().find { it.nameWithoutExtension == episodeName }
+            // ANZ -->
+            // Solo archivos de video: antes ".nomedia" (nombre sin extension vacio) coincidia con un
+            // episodio de nombre vacio y mpv recibia ese archivo en vez de la pelicula.
+            val videos = animeDir?.listFiles().orEmpty().filter { Archive.isSupported(it) }
+            return videos.find { it.nameWithoutExtension == episodeName }
+                ?: videos.singleOrNull()?.takeIf { episodeName.isBlank() }
+            // ANZ <--
         }
         val exact = getValidEpisodeDirNames(episodeName, episodeScanlator).asSequence()
             .mapNotNull { animeDir?.findFile(it) }
@@ -163,7 +170,10 @@ class DownloadProvider(
                 val fileByUrl = filenameFromUrl?.let { animeDir?.findFile(it) }
 
                 // Fallback to finding by name without extension
-                fileByUrl ?: files.find { it.nameWithoutExtension == episode.name }
+                // ANZ -->
+                fileByUrl?.takeIf { Archive.isSupported(it) }
+                    ?: files.find { Archive.isSupported(it) && it.nameWithoutExtension == episode.name }
+                // ANZ <--
             }
         }
         if (animeDir == null) return null to emptyList()
