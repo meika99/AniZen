@@ -961,15 +961,15 @@ private fun LazyListScope.searchSection(
 @Composable
 private fun SearchHeader(query: String, count: Int, onGlobalSearch: (() -> Unit)?, topInset: Dp) {
     val colors = MaterialTheme.colorScheme
-    val ambient = LibraryHomeAmbient.color ?: colors.background
+    // ANZ --> no own background: the page backdrop shows through, so there is no hard black/green edge
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(ambient, colors.background)))
             .padding(top = topInset)
             .padding(horizontal = EdgePadding)
             .padding(top = 18.dp, bottom = 16.dp),
     ) {
+        // ANZ <--
         Text(
             text = if (count == 1) "1 resultado" else "$count resultados",
             style = MaterialTheme.typography.headlineSmall,
