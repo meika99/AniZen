@@ -197,9 +197,6 @@ class PlayerActivity : BaseActivity() {
     }
 
     companion object {
-        // ANZ -->
-        private var downloadsPausedByPlayer = false
-        // ANZ <--
         fun newIntent(
             context: Context,
             animeId: Long?,
@@ -287,14 +284,6 @@ class PlayerActivity : BaseActivity() {
         registerSecureActivity(this)
         super.onCreate(savedInstanceState)
 
-        // ANZ -->
-        // Las descargas compiten por CPU, disco y memoria con la GPU: se pausan mientras se reproduce
-        val downloads = Injekt.get<eu.kanade.tachiyomi.data.download.DownloadManager>()
-        if (downloads.isRunning) {
-            downloads.pauseDownloads()
-            downloadsPausedByPlayer = true
-        }
-        // ANZ <--
         // ANK -->
         // Registers before setupPlayerMPV() so MpvConfig stops wiping the config directory for as
         // long as this player lives.
@@ -432,13 +421,6 @@ class PlayerActivity : BaseActivity() {
 
     override fun onDestroy() {
         player.isExiting = true
-
-        // ANZ -->
-        if (downloadsPausedByPlayer && !isChangingConfigurations) {
-            downloadsPausedByPlayer = false
-            Injekt.get<eu.kanade.tachiyomi.data.download.DownloadManager>().startDownloads()
-        }
-        // ANZ <--
 
         // ANZ -->
         val serverToStop = httpServer
