@@ -38,22 +38,7 @@ class PlayerObserver(val activity: PlayerActivity) :
         activity.event(eventId, data)
     }
 
-    // ANZ -->
-    private val recentLog = ArrayDeque<String>()
-
-    /** Ultimas lineas del registro de mpv (para mostrarlas cuando un archivo no abre). */
-    fun recentLogLines(count: Int = 5): List<String> = synchronized(recentLog) { recentLog.takeLast(count) }
-    // ANZ <--
-
     override fun logMessage(prefix: String, level: Int, text: String) {
-        // ANZ -->
-        if (level <= 50) {
-            synchronized(recentLog) {
-                recentLog.addLast("$prefix: ${text.trim().take(300)}")
-                while (recentLog.size > 60) recentLog.removeFirst()
-            }
-        }
-        // ANZ <--
         if (level == MPV.mpvLogLevel.MPV_LOG_LEVEL_ERROR) {
             if (text.startsWith(TRACK_LOAD_FAILURE)) {
                 val url = text.removePrefix(TRACK_LOAD_FAILURE).substringBeforeLast(".")

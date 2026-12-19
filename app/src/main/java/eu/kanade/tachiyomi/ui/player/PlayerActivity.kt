@@ -197,6 +197,9 @@ class PlayerActivity : BaseActivity() {
     }
 
     companion object {
+        // ANZ -->
+        private var downloadsPausedByPlayer = false
+        // ANZ <--
         fun newIntent(
             context: Context,
             animeId: Long?,
@@ -284,6 +287,14 @@ class PlayerActivity : BaseActivity() {
         registerSecureActivity(this)
         super.onCreate(savedInstanceState)
 
+        // ANZ -->
+        // Las descargas compiten por CPU, disco y memoria con la GPU: se pausan mientras se reproduce
+        val downloads = Injekt.get<eu.kanade.tachiyomi.data.download.DownloadManager>()
+        if (downloads.isRunning) {
+            downloads.pauseDownloads()
+            downloadsPausedByPlayer = true
+        }
+        // ANZ <--
         // ANK -->
         // Registers before setupPlayerMPV() so MpvConfig stops wiping the config directory for as
         // long as this player lives.
@@ -421,6 +432,13 @@ class PlayerActivity : BaseActivity() {
 
     override fun onDestroy() {
         player.isExiting = true
+
+        // ANZ -->
+        if (downloadsPausedByPlayer && !isChangingConfigurations) {
+            downloadsPausedByPlayer = false
+            Injekt.get<eu.kanade.tachiyomi.data.download.DownloadManager>().startDownloads()
+        }
+        // ANZ <--
 
         // ANZ -->
         val serverToStop = httpServer
@@ -866,41 +884,6 @@ class PlayerActivity : BaseActivity() {
             MPV.mpvEvent.MPV_EVENT_END_FILE -> {
                 val errorNode = node.asMap()?.get("file_error") ?: return
                 var errorMessage = errorNode.asString() ?: "Error: File ended"
-                // ANZ -->
-                // Si mpv no reconoce un archivo local abierto por fd://, reintenta una vez con un
-                // descriptor nuevo (posicion 0) y forzando el lector MP4/MOV, sin tocar el resto.
-                val sourceUrl = lastSourceUrl
-                if (!fdRetried && sourceUrl != null && sourceUrl.startsWith("content://") &&
-                    lastLoadedUrl?.startsWith("fd://") == true
-                ) {
-                    fdRetried = true
-                    val freshFd = sourceUrl.toUri().openContentFd(applicationContext)
-                    if (freshFd != null) {
-                        loadFile(freshFd, lastMpvArgs + listOf("demuxer-lavf-format" to "mov"))
-                        return
-                    }
-                }
-                // ANZ <--
-                // ANZ -->
-                errorMessage += " [${lastLoadedUrl?.take(120)}]"
-                errorMessage += "\n" + playerObserver.recentLogLines().joinToString("\n")
-                // Guarda el motivo completo en /AniZen/mpv_error.txt (el aviso en pantalla se corta)
-                try {
-                    val report = buildString {
-                        appendLine("error: ${errorNode.asString()}")
-                        appendLine("ruta: $lastLoadedUrl")
-                        appendLine("origen: $lastSourceUrl")
-                        appendLine("mpv: ${mpv.getPropertyString("mpv-version")}")
-                        appendLine("ffmpeg: ${mpv.getPropertyString("ffmpeg-version")}")
-                        appendLine("---- registro de mpv ----")
-                        playerObserver.recentLogLines(40).forEach { appendLine(it) }
-                    }
-                    java.io.File(android.os.Environment.getExternalStorageDirectory(), "AniZen/mpv_error.txt")
-                        .writeText(report)
-                } catch (_: Exception) {
-                }
-                // ANZ <--
-
                 val httpError = playerObserver.httpError
                 if (!httpError.isNullOrEmpty()) {
                     errorMessage += ": $httpError"
@@ -1334,10 +1317,6 @@ class PlayerActivity : BaseActivity() {
                 videoUrl = newVideo.videoUrl
                 viewModel.updateVideo(newVideo)
             }
-            // Guardamos el origen para poder reintentar si mpv no reconoce el archivo por fd://
-            fdRetried = false
-            lastSourceUrl = videoUrl
-            lastMpvArgs = video.mpvArgs
             loadFile(parseVideoUrl(videoUrl)!!, video.mpvArgs)
             // ANZ <--
         }
@@ -1353,17 +1332,7 @@ class PlayerActivity : BaseActivity() {
      * which branch started the load. Keeping this in one place is what stops the torrent path from
      * inheriting the previous file's `sid`/`aid`.
      */
-    // ANZ -->
-    private var lastLoadedUrl: String? = null
-    private var lastSourceUrl: String? = null
-    private var lastMpvArgs: List<Pair<String, String>> = emptyList()
-    private var fdRetried = false
-    // ANZ <--
-
     private fun loadFile(url: String, mpvArgs: List<Pair<String, String>> = emptyList()) {
-        // ANZ -->
-        lastLoadedUrl = url
-        // ANZ <--
         // We handle selecting these in the viewmodel
         val forcedOptions = listOf(
             Pair("sid", "no"),
