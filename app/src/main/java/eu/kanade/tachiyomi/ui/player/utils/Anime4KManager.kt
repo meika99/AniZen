@@ -41,13 +41,21 @@ class Anime4KManager(private val context: Context) {
 // Es un solo pixel de salida, casi no cuesta nada.
 vec4 hook() {
     float acc = 0.0;
-    for (int i = 0; i < 256; i++) {
-        float fi = float(i);
-        float fy = floor(fi * 0.0625);
-        float fx = fi - fy * 16.0;
-        vec2 p = vec2(fract((fx + fract(fy * 0.618) + 0.25) * 0.0625), (fy + 0.5) * 0.0625);
-        vec3 c = HOOKED_tex(p).rgb;
-        acc += min(dot(c, vec3(0.299, 0.587, 0.114)), 0.5);
+    for (int i = 0; i < 256; i += 4) {
+        float fi0 = float(i);
+        float fy = floor(fi0 * 0.0625);
+        float fr = fract(fy * 0.618);
+        float py = (fy + 0.5) * 0.0625;
+        float fx0 = fi0 - fy * 16.0;
+        // las 4 lecturas salen juntas (misma fila) y se suman en el mismo orden de siempre
+        vec3 c0 = HOOKED_tex(vec2(fract((fx0 + fr + 0.25) * 0.0625), py)).rgb;
+        vec3 c1 = HOOKED_tex(vec2(fract((fx0 + 1.0 + fr + 0.25) * 0.0625), py)).rgb;
+        vec3 c2 = HOOKED_tex(vec2(fract((fx0 + 2.0 + fr + 0.25) * 0.0625), py)).rgb;
+        vec3 c3 = HOOKED_tex(vec2(fract((fx0 + 3.0 + fr + 0.25) * 0.0625), py)).rgb;
+        acc += min(dot(c0, vec3(0.299, 0.587, 0.114)), 0.5);
+        acc += min(dot(c1, vec3(0.299, 0.587, 0.114)), 0.5);
+        acc += min(dot(c2, vec3(0.299, 0.587, 0.114)), 0.5);
+        acc += min(dot(c3, vec3(0.299, 0.587, 0.114)), 0.5);
     }
     float m = acc * (1.0 / 256.0);
     return vec4(m, m, m, 1.0);
@@ -144,8 +152,11 @@ vec4 hook() {
     // 2) Afilado acotado: curva S sobre la posicion del pixel dentro de [mn, mx].
     float s = (lt - mn) / max(range, 0.001);
     float gate = smoothstep(0.05, 0.18, range);
-    float steep = smoothstep(0.22, 0.78, s);
-    float target = mn + mix(s, steep, AZ_STEEP * gate) * range;
+    float sm = s;
+    if (gate > 0.0) {
+        sm = mix(s, smoothstep(0.22, 0.78, s), AZ_STEEP * gate);
+    }
+    float target = mn + sm * range;
 
     // 3) Contornos mas oscuros: los pixeles mas oscuros que su entorno bajan un poco mas.
     float d = min(target - avg, 0.0);
@@ -156,7 +167,9 @@ vec4 hook() {
     target *= 1.0 - AZ_BLACK * smoothstep(0.10, 0.30, avg - target);
 
     // De noche no oscurezcas de mas lo que ya es oscuro (evita aros negros en estrellas y puntos en el pasto).
-    target = max(target, lf * (0.75 * dark));
+    if (dark > 0.0) {
+        target = max(target, lf * (0.75 * dark));
+    }
 
     if (target < lf) {
         rgb = rgb * (target / max(lf, 0.0005));
@@ -172,18 +185,23 @@ vec4 hook() {
 
     // Curva S suave para el contraste. En escenas oscuras no toca las sombras.
     vec3 curve = rgb * rgb * (3.0 - 2.0 * rgb);
-    float cwt = mix(1.0, smoothstep(0.12, 0.45, lum), dark);
+    float cwt = 1.0;
+    if (dark > 0.0) {
+        cwt = mix(1.0, smoothstep(0.12, 0.45, lum), dark);
+    }
     rgb = mix(rgb, curve, AZ_CONTRAST * cwt);
 
     // Noche: levanta las sombras (el negro puro sigue siendo negro) segun lo oscura que sea la escena.
     // Los colores muy saturados (azul) se levantan menos y sin recorte plano.
-    float mxc = max(rgb.r, max(rgb.g, rgb.b));
-    float ll = mix(az_luma(rgb), mxc, 0.5);
-    float w = 1.0 - ll;
-    float inc = mxc * AZ_NIGHT * dark * w * w * w;
-    float room = max(0.95 - mxc, 0.0001);
-    inc = inc / (1.0 + inc / room);
-    rgb *= 1.0 + inc / max(mxc, 0.001);
+    if (dark > 0.0) {
+        float mxc = max(rgb.r, max(rgb.g, rgb.b));
+        float ll = mix(az_luma(rgb), mxc, 0.5);
+        float w = 1.0 - ll;
+        float inc = mxc * AZ_NIGHT * dark * w * w * w;
+        float room = max(0.95 - mxc, 0.0001);
+        inc = inc / (1.0 + inc / room);
+        rgb *= 1.0 + inc / max(mxc, 0.001);
+    }
 
     return vec4(rgb, c0.a);
 }
