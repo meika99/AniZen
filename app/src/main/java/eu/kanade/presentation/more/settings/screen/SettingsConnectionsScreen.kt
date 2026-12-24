@@ -8,10 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,9 +44,14 @@ import eu.kanade.tachiyomi.data.connections.ConnectionsService
 import eu.kanade.tachiyomi.util.system.openDiscordLoginActivity
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.collections.immutable.persistentListOf
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.Close
+import mihon.icons.materialsymbols.roundedfilled.Visibility
+import mihon.icons.materialsymbols.roundedfilled.VisibilityOff
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.ank.AMR
 import tachiyomi.i18n.kmk.KMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -96,9 +97,14 @@ object SettingsConnectionsScreen : SearchableSettings {
                             }
                         },
                     ),
+                    // ANZ -->
                     Preference.PreferenceItem.InfoPreference(
-                        stringResource(R.string.connections_discord_info),
+                        tachiyomi.presentation.core.i18n.stringResource(
+                            AMR.strings.connections_discord_info_official,
+                            stringResource(R.string.app_name),
+                        ),
                     ),
+                    // ANZ <--
                 ),
             ),
         )
@@ -132,7 +138,7 @@ object SettingsConnectionsScreen : SearchableSettings {
                     )
                     IconButton(onClick = onDismissRequest) {
                         Icon(
-                            imageVector = Icons.Outlined.Close,
+                            imageVector = MaterialSymbols.Rounded.Close,
                             contentDescription = stringResource(R.string.action_close),
                         )
                     }
@@ -160,9 +166,9 @@ object SettingsConnectionsScreen : SearchableSettings {
                             IconButton(onClick = { hidePassword = !hidePassword }) {
                                 Icon(
                                     imageVector = if (hidePassword) {
-                                        Icons.Filled.Visibility
+                                        MaterialSymbols.RoundedFilled.Visibility
                                     } else {
-                                        Icons.Filled.VisibilityOff
+                                        MaterialSymbols.RoundedFilled.VisibilityOff
                                     },
                                     contentDescription = null,
                                 )

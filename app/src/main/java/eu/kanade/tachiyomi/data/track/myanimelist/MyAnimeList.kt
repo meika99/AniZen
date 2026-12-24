@@ -7,9 +7,9 @@ import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.AnimeTracker
 import eu.kanade.tachiyomi.data.track.BaseTracker
 import eu.kanade.tachiyomi.data.track.DeletableTracker
-import eu.kanade.tachiyomi.data.track.ImportableTracker
-import eu.kanade.tachiyomi.data.track.ImportableEntry
 import eu.kanade.tachiyomi.data.track.ImportStatusFilter
+import eu.kanade.tachiyomi.data.track.ImportableEntry
+import eu.kanade.tachiyomi.data.track.ImportableTracker
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.data.track.myanimelist.dto.MALOAuth
 import kotlinx.collections.immutable.ImmutableList
@@ -89,11 +89,11 @@ class MyAnimeList(id: Long) :
         return track.score.toInt().toString()
     }
 
+    // ANZ -->
     private suspend fun add(track: Track): Track {
-        track.status = WATCHING
-        track.score = 0.0
         return api.updateItem(track)
     }
+    // ANZ <--
 
     override suspend fun update(track: Track, didWatchEpisode: Boolean): Track {
         if (track.status != COMPLETED) {
@@ -182,16 +182,9 @@ class MyAnimeList(id: Long) :
 
     override suspend fun getAnimeMetadata(track: DomainAnimeTrack): eu.kanade.tachiyomi.data.track.model.TrackAnimeMetadata? {
         return try {
-            val malTrack = api.getAnimeDetails(track.remoteId.toInt())
-            eu.kanade.tachiyomi.data.track.model.TrackAnimeMetadata(
-                remoteId = malTrack.remote_id,
-                title = malTrack.title,
-                thumbnailUrl = malTrack.cover_url,
-                description = malTrack.summary,
-                author = null,
-                artist = null,
-                genres = null,
-            )
+            // ANZ -->
+            api.getAnimeMetadata(track.remoteId.toInt())
+            // ANZ <--
         } catch (e: Exception) {
             null
         }
@@ -241,7 +234,7 @@ class MyAnimeList(id: Long) :
                 statusFilter = mappedStatusFilter,
                 startDate = item.listStatus.startDate?.let { parseDate(it) } ?: 0L,
                 finishDate = item.listStatus.finishDate?.let { parseDate(it) } ?: 0L,
-                trackingUrl = "https://myanimelist.net/anime/${item.node.id}"
+                trackingUrl = "https://myanimelist.net/anime/${item.node.id}",
             )
         }
     }

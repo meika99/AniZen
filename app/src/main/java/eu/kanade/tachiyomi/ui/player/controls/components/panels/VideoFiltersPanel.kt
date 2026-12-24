@@ -19,9 +19,6 @@ package eu.kanade.tachiyomi.ui.player.controls.components.panels
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.ui.res.painterResource
-import eu.kanade.tachiyomi.R
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -43,12 +40,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Gradient
-import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.NotInterested
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -66,13 +58,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.constraintlayout.compose.ConstraintLayout
 import eu.kanade.presentation.player.components.ExpandableCard
 import eu.kanade.presentation.player.components.SliderItem
+import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.player.DebandSettings
 import eu.kanade.tachiyomi.ui.player.Debanding
-import androidx.compose.ui.platform.LocalContext
 import eu.kanade.tachiyomi.ui.player.PlayerActivity
 import eu.kanade.tachiyomi.ui.player.VideoFilterTheme
 import eu.kanade.tachiyomi.ui.player.VideoFilters
@@ -80,17 +74,30 @@ import eu.kanade.tachiyomi.ui.player.applyAnime4K
 import eu.kanade.tachiyomi.ui.player.applyDebandMode
 import eu.kanade.tachiyomi.ui.player.applyDebandSetting
 import eu.kanade.tachiyomi.ui.player.applyFilter
+import eu.kanade.tachiyomi.ui.player.applyInterpolation
 import eu.kanade.tachiyomi.ui.player.applyTheme
-import eu.kanade.tachiyomi.ui.player.utils.Anime4KManager
+import eu.kanade.tachiyomi.ui.player.buildVFChain
 import eu.kanade.tachiyomi.ui.player.controls.CARDS_MAX_WIDTH
 import eu.kanade.tachiyomi.ui.player.controls.panelCardsColors
 import eu.kanade.tachiyomi.ui.player.settings.DecoderPreferences
+import eu.kanade.tachiyomi.ui.player.settings.InterpolationMode
+import eu.kanade.tachiyomi.ui.player.utils.Anime4KManager
+import eu.kanade.tachiyomi.util.system.findActivity
+import eu.kanade.tachiyomi.util.system.getSupportedRefreshRates
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.Close
+import mihon.icons.materialsymbols.rounded.Gradient
+import mihon.icons.materialsymbols.rounded.Memory
+import mihon.icons.materialsymbols.rounded.Speed
+import mihon.icons.materialsymbols.rounded.Tune
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.ank.AMR
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import kotlin.math.abs
 
 @Composable
 fun VideoFiltersPanel(
@@ -141,7 +148,7 @@ fun VideoFiltersPanel(
                     )
                     Spacer(Modifier.weight(1f))
                     IconButton(onClick = onDismissRequest) {
-                        Icon(Icons.Default.Close, null, modifier = Modifier.size(32.dp))
+                        Icon(MaterialSymbols.Rounded.Close, null, modifier = Modifier.size(32.dp))
                     }
                 }
 
@@ -149,6 +156,9 @@ fun VideoFiltersPanel(
                 FiltersCard()
                 DebandCard()
                 Anime4KCard()
+                // ANZ -->
+                InterpolationCard()
+                // ANZ <--
             }
         }
     }
@@ -174,11 +184,11 @@ fun FilterPresetsCard() {
 
     val currentPreset = VideoFilterTheme.entries.find { preset ->
         preset.brightness == brightness &&
-        preset.contrast == contrast &&
-        preset.saturation == saturation &&
-        preset.gamma == gamma &&
-        preset.hue == hue &&
-        preset.sharpen == sharpen
+            preset.contrast == contrast &&
+            preset.saturation == saturation &&
+            preset.gamma == gamma &&
+            preset.hue == hue &&
+            preset.sharpen == sharpen
     }
 
     ExpandableCard(
@@ -194,7 +204,7 @@ fun FilterPresetsCard() {
     ) {
         Column(
             modifier = Modifier.padding(MaterialTheme.padding.medium),
-            verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small)
+            verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
         ) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
@@ -216,14 +226,14 @@ fun FilterPresetsCard() {
                     }
                 }
             }
-            
+
             currentPreset?.let {
                 if (it.description.isNotEmpty()) {
                     Text(
                         text = it.description,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 4.dp)
+                        modifier = Modifier.padding(top = 4.dp),
                     )
                 }
             }
@@ -234,7 +244,7 @@ fun FilterPresetsCard() {
 @Composable
 fun FiltersCard() {
     val decoderPreferences = remember { Injekt.get<DecoderPreferences>() }
-    var isExpanded by remember { mutableStateOf(true) }
+    var isExpanded by remember { mutableStateOf(false) }
     // ANZ -->
     val activity = LocalContext.current as? PlayerActivity
     val mpv = activity?.viewModel?.mpv
@@ -245,7 +255,7 @@ fun FiltersCard() {
         onExpand = { isExpanded = it },
         title = {
             Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.medium)) {
-                Icon(Icons.Default.Tune, null)
+                Icon(MaterialSymbols.Rounded.Tune, null)
                 Text(stringResource(MR.strings.player_sheets_filters_title))
             }
         },
@@ -258,7 +268,7 @@ fun FiltersCard() {
                         it.preference(decoderPreferences).delete()
                     }
                     // ANZ -->
-                    mpv?.setPropertyString("vf", "")
+                    mpv?.setPropertyString("vf", buildVFChain(decoderPreferences))
                     mpv?.setPropertyInt("brightness", 0)
                     mpv?.setPropertyInt("contrast", 0)
                     mpv?.setPropertyInt("saturation", 0)
@@ -302,7 +312,7 @@ fun FiltersCard() {
 fun DebandCard() {
     val decoderPreferences = remember { Injekt.get<DecoderPreferences>() }
     val debandMode by decoderPreferences.videoDebanding().collectAsState()
-    var isExpanded by remember { mutableStateOf(true) }
+    var isExpanded by remember { mutableStateOf(false) }
     // ANZ -->
     val activity = LocalContext.current as? PlayerActivity
     val mpv = activity?.viewModel?.mpv
@@ -313,7 +323,7 @@ fun DebandCard() {
         onExpand = { isExpanded = it },
         title = {
             Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.medium)) {
-                Icon(Icons.Default.Gradient, null)
+                Icon(MaterialSymbols.Rounded.Gradient, null)
                 Text(stringResource(MR.strings.player_sheets_deband_title))
             }
         },
@@ -335,20 +345,20 @@ fun DebandCard() {
                             // ANZ -->
                             applyDebandMode(mpv, mode, decoderPreferences)
                             // ANZ <--
-                        }
+                        },
                     ) {
                         when (mode) {
                             Debanding.None -> Icon(Icons.Default.NotInterested, null)
-                            Debanding.CPU -> Icon(Icons.Default.Memory, null)
+                            Debanding.CPU -> Icon(MaterialSymbols.Rounded.Memory, null)
                             Debanding.GPU -> Icon(painterResource(R.drawable.expansion_card), null)
                         }
                     }
                 }
-                
+
                 Text(text = stringResource(debandMode.titleRes))
-                
+
                 Spacer(Modifier.weight(1f))
-                
+
                 TextButton(onClick = {
                     decoderPreferences.videoDebanding().set(Debanding.None)
                     // ANZ -->
@@ -362,7 +372,7 @@ fun DebandCard() {
                 }) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(painterResource(R.drawable.reset_iso_24px), null)
                         Text(stringResource(MR.strings.action_reset))
@@ -412,7 +422,7 @@ fun Anime4KCard() {
         onExpand = { isExpanded = it },
         title = {
             Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.medium)) {
-                Icon(Icons.Default.Memory, null)
+                Icon(MaterialSymbols.Rounded.Memory, null)
                 Text(stringResource(MR.strings.pref_anime4k_title))
             }
         },
@@ -427,7 +437,7 @@ fun Anime4KCard() {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
                     text = stringResource(MR.strings.pref_anime4k_title),
@@ -440,7 +450,7 @@ fun Anime4KCard() {
                         // ANZ -->
                         applyAnime4K(mpv, decoderPreferences, anime4kManager)
                         // ANZ <--
-                    }
+                    },
                 )
             }
 
@@ -457,7 +467,7 @@ fun Anime4KCard() {
                 ) {
                     itemsIndexed(
                         items = Anime4KManager.Mode.entries,
-                        key = { index, it -> "a4k-m-$index-${it.name}" }
+                        key = { index, it -> "a4k-m-$index-${it.name}" },
                     ) { _, mode ->
                         if (mode == Anime4KManager.Mode.OFF) return@itemsIndexed
                         InputChip(
@@ -488,7 +498,7 @@ fun Anime4KCard() {
                 ) {
                     itemsIndexed(
                         items = Anime4KManager.Quality.entries,
-                        key = { index, it -> "a4k-q-$index-${it.name}" }
+                        key = { index, it -> "a4k-q-$index-${it.name}" },
                     ) { _, quality ->
                         // ANZ -->
                         val label = if (anime4kMode == Anime4KManager.Mode.LITE.name) {
@@ -530,3 +540,119 @@ fun Anime4KCard() {
         }
     }
 }
+
+// ANZ -->
+@Composable
+fun InterpolationCard() {
+    val decoderPreferences = remember { Injekt.get<DecoderPreferences>() }
+    val smoothMotion by decoderPreferences.smoothMotion().collectAsState()
+    val currentMode by decoderPreferences.interpolationMode().collectAsState()
+    val fpsLimit by decoderPreferences.interpolationFPSLimit().collectAsState()
+    var isExpanded by remember { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    val activity = context.findActivity() as? PlayerActivity
+    val mpv = activity?.viewModel?.mpv
+
+    ExpandableCard(
+        isExpanded = isExpanded,
+        onExpand = { isExpanded = it },
+        title = {
+            Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.medium)) {
+                Icon(MaterialSymbols.Rounded.Speed, null)
+                Text(stringResource(AMR.strings.player_sheets_interpolation_title))
+            }
+        },
+        colors = panelCardsColors(),
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(MaterialTheme.padding.medium)
+                .animateContentSize(),
+            verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(AMR.strings.player_sheets_interpolation_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Switch(
+                    checked = smoothMotion,
+                    onCheckedChange = {
+                        decoderPreferences.smoothMotion().set(it)
+                        applyInterpolation(mpv, decoderPreferences, context)
+                    },
+                )
+            }
+
+            if (smoothMotion) {
+                Text(
+                    text = stringResource(AMR.strings.pref_interpolation_profile),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
+                ) {
+                    itemsIndexed(
+                        items = InterpolationMode.entries,
+                        key = { _, it -> "vf-interp-${it.name}" },
+                    ) { _, mode ->
+                        InputChip(
+                            selected = currentMode == mode,
+                            onClick = {
+                                decoderPreferences.interpolationMode().set(mode)
+                                applyInterpolation(mpv, decoderPreferences, context)
+                            },
+                            label = { Text(mode.title) },
+                        )
+                    }
+                }
+
+                Text(
+                    text = stringResource(AMR.strings.pref_interpolation_target_fps),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                val supportedRates = remember(context, smoothMotion) {
+                    context.getSupportedRefreshRates()
+                }
+                val effectiveTargetRate = if (fpsLimit <= 0) {
+                    0
+                } else {
+                    supportedRates.minByOrNull { abs(it - fpsLimit) } ?: 0
+                }
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
+                ) {
+                    item(key = "vf-interp-fps-auto") {
+                        InputChip(
+                            selected = effectiveTargetRate == 0,
+                            onClick = {
+                                decoderPreferences.interpolationFPSLimit().set(0)
+                                applyInterpolation(mpv, decoderPreferences, context)
+                            },
+                            label = { Text("Auto") },
+                        )
+                    }
+                    items(
+                        items = supportedRates,
+                        key = { "vf-interp-fps-$it" },
+                    ) { rate ->
+                        InputChip(
+                            selected = effectiveTargetRate == rate,
+                            onClick = {
+                                decoderPreferences.interpolationFPSLimit().set(rate)
+                                applyInterpolation(mpv, decoderPreferences, context)
+                            },
+                            label = { Text("$rate FPS") },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+// ANZ <--

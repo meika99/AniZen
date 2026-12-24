@@ -6,6 +6,8 @@ import android.content.Intent
 import android.provider.Settings
 import android.webkit.WebStorage
 import android.webkit.WebView
+import android.widget.Toast
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -17,19 +19,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import androidx.core.text.HtmlCompat
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.extension.interactor.TrustExtension
+import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.screen.advanced.ClearDatabaseScreen
 import eu.kanade.presentation.more.settings.screen.debug.DebugInfoScreen
+import eu.kanade.tachiyomi.core.security.SecurityPreferences
 import eu.kanade.tachiyomi.data.download.DownloadCache
+import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.library.MetadataUpdateJob
+import eu.kanade.tachiyomi.data.updater.AppUpdateJob
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.NetworkPreferences
 import eu.kanade.tachiyomi.network.PREF_DOH_360
@@ -47,26 +57,42 @@ import eu.kanade.tachiyomi.network.PREF_DOH_QUAD9
 import eu.kanade.tachiyomi.network.PREF_DOH_SHECAN
 import eu.kanade.tachiyomi.ui.more.OnboardingScreen
 import eu.kanade.tachiyomi.util.CrashLogUtil
+import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import eu.kanade.tachiyomi.util.system.findActivity
 import eu.kanade.tachiyomi.util.system.isShizukuInstalled
 import eu.kanade.tachiyomi.util.system.powerManager
 import eu.kanade.tachiyomi.util.system.setDefaultSettings
 import eu.kanade.tachiyomi.util.system.toast
+import exh.log.EHLogLevel
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableMap
-import kotlinx.collections.immutable.toPersistentMap
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import logcat.LogPriority
 import okhttp3.Headers
+import tachiyomi.core.common.util.lang.launchNonCancellable
+import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.UnsortedPreferences
+import tachiyomi.domain.anime.interactor.GetAllAnime
+import tachiyomi.domain.anime.interactor.ResetViewerFlags
+import tachiyomi.domain.episode.interactor.GetEpisodesByAnimeId
+import tachiyomi.domain.library.service.LibraryPreferences
+import tachiyomi.domain.release.service.AppUpdatePolicy
+import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.ank.AMR
+import tachiyomi.i18n.kmk.KMR
+import tachiyomi.i18n.sy.SYMR
+import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
+import tachiyomi.core.common.i18n.stringResource as stringResourceContext
 
 object SettingsAdvancedScreen : SearchableSettings {
 
@@ -82,6 +108,10 @@ object SettingsAdvancedScreen : SearchableSettings {
 
         val basePreferences = remember { Injekt.get<BasePreferences>() }
         val networkPreferences = remember { Injekt.get<NetworkPreferences>() }
+        // ANZ -->
+        val libraryPreferences = remember { Injekt.get<LibraryPreferences>() }
+        val unsortedPreferences = remember { Injekt.get<UnsortedPreferences>() }
+        // ANZ <--
 
         return listOf(
             Preference.PreferenceItem.TextPreference(
@@ -119,11 +149,37 @@ object SettingsAdvancedScreen : SearchableSettings {
                     context.startActivity(intent)
                 },
             ),
+            // KMK -->
+            Preference.PreferenceItem.MultiSelectListPreference(
+                pref = unsortedPreferences.appShouldAutoUpdate(),
+                entries = persistentMapOf(
+                    AppUpdatePolicy.DEVICE_ONLY_ON_WIFI to stringResource(MR.strings.connected_to_wifi),
+                    AppUpdatePolicy.DEVICE_NETWORK_NOT_METERED to stringResource(MR.strings.network_not_metered),
+                    AppUpdatePolicy.DEVICE_CHARGING to stringResource(MR.strings.charging),
+                    AppUpdatePolicy.DISABLE_AUTO_DOWNLOAD to stringResource(KMR.strings.auto_update_app_disable_auto_download),
+                ),
+                title = stringResource(KMR.strings.auto_update_app),
+                subtitle = stringResource(MR.strings.restrictions),
+                onValueChanged = {
+                    // Post to event looper to allow the preference to be updated.
+                    ContextCompat.getMainExecutor(context).execute { AppUpdateJob.setupTask(context) }
+                    true
+                },
+            ),
+            // KMK <--
             getBackgroundActivityGroup(),
             getDataGroup(),
             getNetworkGroup(networkPreferences = networkPreferences),
-            getLibraryGroup(),
+            // ANZ -->
+            getLibraryGroup(libraryPreferences = libraryPreferences),
+            // ANZ <--
             getExtensionsGroup(basePreferences = basePreferences),
+            // ANZ -->
+            getDownloaderGroup(),
+            // ANZ <--
+            // SY -->
+            getDeveloperToolsGroup(),
+            // SY <--
             getPerformanceGroup(),
         )
     }
@@ -322,6 +378,17 @@ object SettingsAdvancedScreen : SearchableSettings {
                         true
                     },
                 ),
+                // ANZ -->
+                Preference.PreferenceItem.SwitchPreference(
+                    pref = networkPreferences.redactSensitiveHeaders(),
+                    title = stringResource(AMR.strings.pref_redact_sensitive_headers),
+                    subtitle = stringResource(AMR.strings.pref_redact_sensitive_headers_summary),
+                    onValueChanged = {
+                        context.toast(MR.strings.requires_app_restart)
+                        true
+                    },
+                ),
+                // ANZ <--
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(MR.strings.pref_reset_user_agent_string),
                     enabled = remember(userAgent) { userAgent != userAgentPref.defaultValue() },
@@ -335,9 +402,15 @@ object SettingsAdvancedScreen : SearchableSettings {
     }
 
     @Composable
-    private fun getLibraryGroup(): Preference.PreferenceGroup {
+    // ANZ -->
+    private fun getLibraryGroup(
+        libraryPreferences: LibraryPreferences,
+    ): Preference.PreferenceGroup {
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
+        // KMK -->
+        val uiPreferences = remember { Injekt.get<UiPreferences>() }
+        // KMK <--
 
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.label_library),
@@ -349,9 +422,48 @@ object SettingsAdvancedScreen : SearchableSettings {
                         MetadataUpdateJob.startNow(context)
                     },
                 ),
+                // KMK -->
+                Preference.PreferenceItem.SwitchPreference(
+                    pref = uiPreferences.preloadLibraryColor(),
+                    title = stringResource(KMR.strings.preload_library_cover_color),
+                ),
+                // KMK <--
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(AMR.strings.pref_reset_player_flags),
+                    subtitle = stringResource(AMR.strings.pref_reset_player_flags_summary),
+                    onClick = {
+                        scope.launchNonCancellable {
+                            val success = Injekt.get<ResetViewerFlags>().await()
+                            withUIContext {
+                                val message = if (success) {
+                                    AMR.strings.pref_reset_player_flags_success
+                                } else {
+                                    AMR.strings.pref_reset_player_flags_error
+                                }
+                                context.toast(message)
+                            }
+                        }
+                    },
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    pref = libraryPreferences.updateAnimeTitles(),
+                    title = stringResource(AMR.strings.pref_update_library_anime_titles),
+                    subtitle = stringResource(AMR.strings.pref_update_library_anime_titles_summary),
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    pref = libraryPreferences.disallowNonAsciiFilenames(),
+                    title = stringResource(AMR.strings.pref_disallow_non_ascii_filenames),
+                    subtitle = stringResource(AMR.strings.pref_disallow_non_ascii_filenames_details),
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    pref = libraryPreferences.enableEpisodeNameHash(),
+                    title = stringResource(AMR.strings.pref_enable_episode_name_hash),
+                    subtitle = stringResource(AMR.strings.pref_enable_episode_name_hash_details),
+                ),
             ),
         )
     }
+    // ANZ <--
 
     @Composable
     private fun getExtensionsGroup(
@@ -410,6 +522,9 @@ object SettingsAdvancedScreen : SearchableSettings {
                         }
                     },
                 ),
+                // KMK -->
+                Preference.PreferenceItem.InfoPreference(stringResource(KMR.strings.pref_private_installer_warning)),
+                // KMK <--
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(MR.strings.ext_revoke_trust),
                     onClick = {
@@ -420,4 +535,220 @@ object SettingsAdvancedScreen : SearchableSettings {
             ),
         )
     }
+
+    // ANZ -->
+    private var cleanupJob: Job? = null
+
+    @Composable
+    private fun CleanupDownloadsDialog(
+        onDismissRequest: () -> Unit,
+        onCleanupDownloads: (removeSeen: Boolean, removeNonFavorite: Boolean) -> Unit,
+    ) {
+        val options = listOf(
+            stringResource(SYMR.strings.clean_orphaned_downloads),
+            stringResource(SYMR.strings.clean_read_downloads),
+            stringResource(SYMR.strings.clean_read_entries_not_in_library),
+        )
+        val selection = remember {
+            options.toMutableStateList()
+        }
+        AlertDialog(
+            onDismissRequest = onDismissRequest,
+            title = { Text(text = stringResource(AMR.strings.clean_up_downloaded_episodes)) },
+            text = {
+                LazyColumn {
+                    options.forEachIndexed { index, option ->
+                        item {
+                            LabeledCheckbox(
+                                label = option,
+                                checked = index == 0 || selection.contains(option),
+                                onCheckedChange = {
+                                    when (it) {
+                                        true -> selection.add(option)
+                                        false -> selection.remove(option)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = true,
+            ),
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val removeSeen = options[1] in selection
+                        val removeNonFavorite = options[2] in selection
+                        onCleanupDownloads(removeSeen, removeNonFavorite)
+                    },
+                ) {
+                    Text(text = stringResource(MR.strings.action_ok))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissRequest) {
+                    Text(text = stringResource(MR.strings.action_cancel))
+                }
+            },
+        )
+    }
+
+    @Composable
+    private fun getDownloaderGroup(): Preference.PreferenceGroup {
+        val scope = rememberCoroutineScope()
+        val context = LocalContext.current
+        val libraryPreferences = remember { Injekt.get<LibraryPreferences>() }
+        var dialogOpen by remember { mutableStateOf(false) }
+        if (dialogOpen) {
+            CleanupDownloadsDialog(
+                onDismissRequest = { dialogOpen = false },
+                onCleanupDownloads = { removeSeen, removeNonFavorite ->
+                    dialogOpen = false
+                    if (cleanupJob?.isActive == true) return@CleanupDownloadsDialog
+                    context.toast(SYMR.strings.starting_cleanup)
+                    cleanupJob = scope.launchNonCancellable {
+                        val animeList = Injekt.get<GetAllAnime>().await()
+                        val downloadManager: DownloadManager = Injekt.get()
+                        val disallowNonAscii = libraryPreferences.disallowNonAsciiFilenames().get()
+                        var foldersCleared = 0
+                        Injekt.get<SourceManager>().getOnlineSources().forEach { source ->
+                            val animeFolders = downloadManager.getAnimeFolders(source)
+                            val sourceAnime = animeList
+                                .asSequence()
+                                .filter { it.source == source.id }
+                                .map { it to DiskUtil.buildValidFilename(it.ogTitle, disallowNonAscii = disallowNonAscii) }
+                                .toList()
+
+                            animeFolders.forEach animeFolder@{ animeFolder ->
+                                val anime = sourceAnime.find { (_, folderName) ->
+                                    folderName == animeFolder.name
+                                }?.first
+                                if (anime == null) {
+                                    foldersCleared += 1 + animeFolder.listFiles().orEmpty().size
+                                    animeFolder.delete()
+                                } else {
+                                    val episodeList = Injekt.get<GetEpisodesByAnimeId>().await(anime.id)
+                                    foldersCleared += downloadManager.cleanupEpisodes(
+                                        episodeList,
+                                        anime,
+                                        source,
+                                        removeSeen,
+                                        removeNonFavorite,
+                                    )
+                                }
+                            }
+                        }
+                        withUIContext {
+                            val cleanupString = if (foldersCleared == 0) {
+                                context.stringResourceContext(SYMR.strings.no_folders_to_cleanup)
+                            } else {
+                                context.resources.getQuantityString(
+                                    SYMR.plurals.cleanup_done.resourceId,
+                                    foldersCleared,
+                                    foldersCleared,
+                                )
+                            }
+                            context.toast(cleanupString, Toast.LENGTH_LONG)
+                        }
+                    }
+                },
+            )
+        }
+        return Preference.PreferenceGroup(
+            title = stringResource(MR.strings.download_notifier_downloader_title),
+            preferenceItems = persistentListOf(
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(AMR.strings.clean_up_downloaded_episodes),
+                    subtitle = stringResource(AMR.strings.delete_unused_episodes),
+                    onClick = { dialogOpen = true },
+                ),
+            ),
+        )
+    }
+    // ANZ <--
+
+    // SY -->
+    @Composable
+    private fun getDeveloperToolsGroup(): Preference.PreferenceGroup {
+        val context = LocalContext.current
+        val securityPreferences = remember { Injekt.get<SecurityPreferences>() }
+        // ANZ -->
+        val unsortedPreferences = remember { Injekt.get<UnsortedPreferences>() }
+        // ANZ <--
+        var enableEncryptDatabase by rememberSaveable { mutableStateOf(false) }
+
+        if (enableEncryptDatabase) {
+            val dismiss = { enableEncryptDatabase = false }
+            AlertDialog(
+                onDismissRequest = dismiss,
+                title = { Text(text = stringResource(SYMR.strings.encrypt_database)) },
+                text = {
+                    Text(
+                        text = remember {
+                            HtmlCompat.fromHtml(
+                                context.stringResourceContext(SYMR.strings.encrypt_database_message),
+                                HtmlCompat.FROM_HTML_MODE_COMPACT,
+                            ).toString()
+                        },
+                    )
+                },
+                dismissButton = {
+                    TextButton(onClick = dismiss) {
+                        Text(text = stringResource(MR.strings.action_cancel))
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            dismiss()
+                            securityPreferences.encryptDatabase().set(true)
+                        },
+                    ) {
+                        Text(text = stringResource(MR.strings.action_ok))
+                    }
+                },
+            )
+        }
+
+        return Preference.PreferenceGroup(
+            title = stringResource(SYMR.strings.developer_tools),
+            preferenceItems = persistentListOf(
+                // ANZ -->
+                Preference.PreferenceItem.ListPreference(
+                    pref = unsortedPreferences.logLevel(),
+                    entries = EHLogLevel.entries.mapIndexed { index, ehLogLevel ->
+                        index to "${context.stringResourceContext(ehLogLevel.nameRes)} (${
+                            context.stringResourceContext(ehLogLevel.description)
+                        })"
+                    }.toMap().toImmutableMap(),
+                    title = stringResource(SYMR.strings.log_level),
+                    subtitle = stringResource(
+                        SYMR.strings.log_level_summary,
+                        stringResource(
+                            EHLogLevel.entries.getOrElse(unsortedPreferences.logLevel().collectAsState().value) {
+                                EHLogLevel.MINIMAL
+                            }.nameRes,
+                        ),
+                    ),
+                ),
+                // ANZ <--
+                Preference.PreferenceItem.SwitchPreference(
+                    pref = securityPreferences.encryptDatabase(),
+                    title = stringResource(SYMR.strings.encrypt_database),
+                    subtitle = stringResource(SYMR.strings.encrypt_database_subtitle),
+                    onValueChanged = {
+                        if (it) {
+                            enableEncryptDatabase = true
+                            false
+                        } else {
+                            true
+                        }
+                    },
+                ),
+            ),
+        )
+    }
+    // SY <--
 }

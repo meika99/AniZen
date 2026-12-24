@@ -21,16 +21,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -45,7 +42,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.luminance
@@ -68,7 +64,6 @@ import eu.kanade.presentation.components.AppStateBanners
 import eu.kanade.presentation.components.DownloadedOnlyBannerBackgroundColor
 import eu.kanade.presentation.components.IncognitoModeBannerBackgroundColor
 import eu.kanade.presentation.components.IndexingBannerBackgroundColor
-import eu.kanade.presentation.more.settings.screen.NavigationSettingsScreen
 import eu.kanade.presentation.more.settings.screen.browse.ExtensionReposScreen
 import eu.kanade.presentation.more.settings.screen.data.RestoreBackupScreen
 import eu.kanade.presentation.util.AssistContentScreen
@@ -85,21 +80,20 @@ import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.updater.AppUpdateChecker
 import eu.kanade.tachiyomi.data.updater.AppUpdateJob
 import eu.kanade.tachiyomi.data.updater.RELEASE_URL
-import eu.kanade.tachiyomi.extension.api.ExtensionApi
+import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.ui.anime.AnimeScreen
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchScreen
 import eu.kanade.tachiyomi.ui.deeplink.DeepLinkScreen
 import eu.kanade.tachiyomi.ui.home.HomeScreen
+import eu.kanade.tachiyomi.ui.libraryUpdateError.LibraryUpdateErrorScreen
 import eu.kanade.tachiyomi.ui.more.NewUpdateScreen
 import eu.kanade.tachiyomi.ui.more.OnboardingScreen
-import eu.kanade.tachiyomi.ui.libraryUpdateError.LibraryUpdateErrorScreen
 import eu.kanade.tachiyomi.ui.player.ExternalIntents
 import eu.kanade.tachiyomi.ui.player.PlayerActivity
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.isDebugBuildType
-import eu.kanade.tachiyomi.util.system.isNavigationBarNeedsScrim
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.updaterEnabled
@@ -137,6 +131,8 @@ class MainActivity : BaseActivity() {
 
     private val downloadCache: DownloadCache by injectLazy()
 
+    private val extensionManager: ExtensionManager by injectLazy()
+
     // To be checked by splash screen. If true then splash screen will be removed.
     var ready = false
 
@@ -150,6 +146,14 @@ class MainActivity : BaseActivity() {
     private val mpvConfig: animiru.feature.mpvfiles.MpvConfig by injectLazy()
     // ANK <--
 
+    // ANZ -->
+    private val backupRestoreStatus: eu.kanade.tachiyomi.data.BackupRestoreStatus by injectLazy()
+    private val getIncognitoState: eu.kanade.domain.source.interactor.GetIncognitoState by injectLazy()
+
+    // ANZ <--
+    private val backupPreferences: tachiyomi.domain.backup.service.BackupPreferences by injectLazy()
+    // ANZ <--
+
     init {
         registerSecureActivity(this)
     }
@@ -162,6 +166,10 @@ class MainActivity : BaseActivity() {
 
         super.onCreate(savedInstanceState)
 
+        // ANZ -->
+        com.discord.socialsdk.DiscordSocialSdkInit.setEngineActivity(this)
+        // ANZ <--
+
         val didMigration = Migrator.awaitAndRelease()
 
         // Do not let the launcher create a new activity http://stackoverflow.com/questions/16283079
@@ -173,9 +181,11 @@ class MainActivity : BaseActivity() {
         setComposeContent {
             val context = LocalContext.current
 
-            val incognito by preferences.incognitoMode().collectAsState()
+            // ANZ -->
+            var incognito by remember { mutableStateOf(getIncognitoState.await(null)) }
+            // ANZ <--
             val downloadOnly by preferences.downloadedOnly().collectAsState()
-            // ANZ --> startup: resolve the download cache and the library-update progress off the UI thread
+            // ANZ -->
             val indexingAnime by remember {
                 flow {
                     val cache = withContext(Dispatchers.IO) { downloadCache }
@@ -193,10 +203,16 @@ class MainActivity : BaseActivity() {
             }.collectAsState(initial = null)
             // ANZ <--
 
+            val restoring by backupRestoreStatus.isRunning.collectAsState()
+            val showRestoringProgressBanner by backupPreferences.showRestoringProgressBanner().collectAsState()
+            val restoreProgress by backupRestoreStatus.progress.collectAsState()
+            val showRestoreBanner = restoring && showRestoringProgressBanner
+            // ANZ <--
+
             val isSystemInDarkTheme = isSystemInDarkTheme()
             val statusBarBackgroundColor = when {
                 libraryUpdateProgress != null -> MaterialTheme.colorScheme.primary
-                indexingAnime -> IndexingBannerBackgroundColor
+                indexingAnime || showRestoreBanner -> IndexingBannerBackgroundColor
                 downloadOnly -> DownloadedOnlyBannerBackgroundColor
                 incognito -> IncognitoModeBannerBackgroundColor
                 else -> MaterialTheme.colorScheme.background
@@ -226,7 +242,7 @@ class MainActivity : BaseActivity() {
 
                 LaunchedEffect(navigator) {
                     this@MainActivity.navigator = navigator
-                    
+
                     // Set performance screen provider
                     eu.kanade.tachiyomi.util.system.PerformanceBenchmarkHelper.setCurrentScreenProvider {
                         navigator.lastItem::class.simpleName
@@ -251,6 +267,13 @@ class MainActivity : BaseActivity() {
                             )
                         }
                 }
+                // ANZ -->
+                LaunchedEffect(navigator.lastItem) {
+                    (navigator.lastItem as? eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen)?.sourceId
+                        .let(getIncognitoState::subscribe)
+                        .collectLatest { incognito = it }
+                }
+                // ANZ <--
 
                 val scaffoldInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)
                 CompositionLocalProvider(LocalBackPress provides navigator::pop) {
@@ -261,6 +284,10 @@ class MainActivity : BaseActivity() {
                                 incognitoMode = incognito,
                                 indexing = indexingAnime,
                                 libraryUpdateProgress = libraryUpdateProgress,
+                                // ANZ -->
+                                restoring = showRestoreBanner,
+                                restoreProgress = restoreProgress,
+                                // ANZ <--
                                 modifier = Modifier.windowInsetsPadding(scaffoldInsets),
                             )
                         },
@@ -424,18 +451,19 @@ class MainActivity : BaseActivity() {
         // App updates
         LaunchedEffect(Unit) {
             if (updaterEnabled) {
-                kotlinx.coroutines.delay(15000) // Delay to let the app settle
                 try {
                     // KMK -->
                     AppUpdateJob.setupTask(context)
                     // KMK <--
-                    // Heavy work (network + PackageManager/PackageInfo parsing) must stay off
-                    // the main thread: running it here froze the whole UI for ~0.5s on
-                    // mid-range devices a few seconds after every cold start.
+                    // ANZ -->
                     val result = withContext(Dispatchers.IO) {
-                        AppUpdateChecker().checkForUpdate(context)
+                        AppUpdateChecker().checkForUpdate(context, notify = false)
                     }
-                    if (result is GetApplicationRelease.Result.NewUpdate) {
+                    if (
+                        result is GetApplicationRelease.Result.NewUpdate &&
+                        result.release.version != preferences.skippedAppUpdate().get() &&
+                        navigator.items.none { it is NewUpdateScreen }
+                    ) {
                         val updateScreen = NewUpdateScreen(
                             versionName = result.release.version,
                             changelogInfo = result.release.info,
@@ -444,6 +472,7 @@ class MainActivity : BaseActivity() {
                         )
                         navigator.push(updateScreen)
                     }
+                    // ANZ <--
                 } catch (e: Exception) {
                     logcat(LogPriority.ERROR, e)
                 }
@@ -459,7 +488,7 @@ class MainActivity : BaseActivity() {
                 // whole check (including its PackageManager work) on IO so it can
                 // never hitch the UI thread, wherever the user is in the app.
                 withContext(Dispatchers.IO) {
-                    ExtensionApi().checkForUpdates(context)
+                    extensionManager.checkForUpdates()
                 }
             } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e)
@@ -653,13 +682,13 @@ class MainActivity : BaseActivity() {
                     withUIContext { Injekt.get<Application>().toast(e.message) }
                     null
                 } ?: return
-                
+
                 val chooserIntent = if (intent.getPackage() == null && intent.component == null) {
                     Intent.createChooser(intent, context.getString(R.string.action_play_externally))
                 } else {
                     intent
                 }
-                
+
                 try {
                     externalPlayerResult?.launch(chooserIntent)
                 } catch (e: Exception) {

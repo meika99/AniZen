@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.ui.player.settings
 
-import eu.kanade.tachiyomi.ui.player.PreloadMode
 import eu.kanade.tachiyomi.ui.player.PlayerOrientation
 import eu.kanade.tachiyomi.ui.player.VideoAspect
 import tachiyomi.core.common.preference.PreferenceStore
@@ -76,8 +75,9 @@ class PlayerPreferences(
     fun disableAniSkipOnChapters() = preferenceStore.getBoolean("pref_disabled_ani_skip_chapters", true)
 
     // Filler skip
-    
+
     fun skipFillerEpisodes() = preferenceStore.getBoolean("pref_skip_filler_episodes", false)
+
     // ANZ -->
     fun folderPerAnime() = preferenceStore.getBoolean("create_folder_per_anime", false)
     fun skipSeen() = preferenceStore.getBoolean("skip_seen", false)
@@ -132,10 +132,7 @@ class PlayerPreferences(
 
     fun switchOnFailure() = preferenceStore.getBoolean("pref_switch_on_failure", true)
 
-    fun preloadMode() = preferenceStore.getEnum("pref_preload_mode_key", PreloadMode.WifiOnly)
-    fun selfHealingLinks() = preferenceStore.getBoolean("pref_self_healing_links", true)
-    fun intelligentBufferHandoff() = preferenceStore.getBoolean("pref_intelligent_buffer_handoff", false)
-    fun networkAwareThrottling() = preferenceStore.getBoolean("pref_network_aware_throttling", true)
+    fun preloadNextEpisode() = preferenceStore.getBoolean("pref_preload_next_episode", true)
 
     // Layout
 

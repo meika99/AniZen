@@ -1,6 +1,5 @@
 package eu.kanade.presentation.anime.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -9,11 +8,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.FilterList
-import androidx.compose.material.icons.outlined.FlipToBack
-import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material.icons.automirrored.outlined.CallMerge
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -35,7 +30,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -49,9 +43,25 @@ import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.DownloadDropdownMenu
 import eu.kanade.presentation.components.UpIcon
 import kotlinx.collections.immutable.persistentListOf
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.automirroredrounded.Label
+import mihon.icons.materialsymbols.rounded.Close
+import mihon.icons.materialsymbols.rounded.DeleteSweep
+import mihon.icons.materialsymbols.rounded.Download
+import mihon.icons.materialsymbols.rounded.EditDocument
+import mihon.icons.materialsymbols.rounded.FilterList
+import mihon.icons.materialsymbols.rounded.FlipToBack
+import mihon.icons.materialsymbols.rounded.Folder
+import mihon.icons.materialsymbols.rounded.HeartPlus
+import mihon.icons.materialsymbols.rounded.Notes
+import mihon.icons.materialsymbols.rounded.Refresh
+import mihon.icons.materialsymbols.rounded.SelectAll
+import mihon.icons.materialsymbols.rounded.Settings
+import mihon.icons.materialsymbols.rounded.Share
+import mihon.icons.materialsymbols.rounded.SwapCalls
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.ank.AMR
 import tachiyomi.i18n.kmk.KMR
-import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.theme.active
 
@@ -186,7 +196,9 @@ fun AnimeToolbar(
             },
             navigationIcon = {
                 IconButton(onClick = onBackClicked) {
-                    UpIcon(navigationIcon = Icons.Outlined.Close.takeIf { isActionMode })
+                    // ANZ -->
+                    UpIcon(navigationIcon = MaterialSymbols.Rounded.Close.takeIf { isActionMode })
+                    // ANZ <--
                 }
             },
             actions = {
@@ -195,12 +207,16 @@ fun AnimeToolbar(
                         persistentListOf(
                             AppBar.Action(
                                 title = stringResource(MR.strings.action_select_all),
-                                icon = Icons.Outlined.SelectAll,
+                                // ANZ -->
+                                icon = MaterialSymbols.Rounded.SelectAll,
+                                // ANZ <--
                                 onClick = onSelectAll,
                             ),
                             AppBar.Action(
                                 title = stringResource(MR.strings.action_select_inverse),
-                                icon = Icons.Outlined.FlipToBack,
+                                // ANZ -->
+                                icon = MaterialSymbols.Rounded.FlipToBack,
+                                // ANZ <--
                                 onClick = onInvertSelection,
                             ),
                         ),
@@ -226,7 +242,9 @@ fun AnimeToolbar(
                                     add(
                                         AppBar.Action(
                                             title = stringResource(MR.strings.manga_download),
-                                            icon = Icons.Outlined.Download,
+                                            // ANZ -->
+                                            icon = MaterialSymbols.Rounded.Download,
+                                            // ANZ <--
                                             onClick = { downloadExpanded = !downloadExpanded },
                                         ),
                                     )
@@ -234,7 +252,9 @@ fun AnimeToolbar(
                                 add(
                                     AppBar.Action(
                                         title = stringResource(MR.strings.action_filter),
-                                        icon = Icons.Outlined.FilterList,
+                                        // ANZ -->
+                                        icon = MaterialSymbols.Rounded.FilterList,
+                                        // ANZ <--
                                         iconTint = filterTint,
                                         onClick = onClickFilter,
                                     ),
@@ -244,6 +264,9 @@ fun AnimeToolbar(
                                         AppBar.OverflowAction(
                                             title = stringResource(MR.strings.action_webview_refresh),
                                             onClick = onClickRefresh,
+                                            // ANZ -->
+                                            icon = MaterialSymbols.Rounded.Refresh,
+                                            // ANZ <--
                                         ),
                                     )
                                 }
@@ -252,6 +275,9 @@ fun AnimeToolbar(
                                         AppBar.OverflowAction(
                                             title = stringResource(MR.strings.action_edit_categories),
                                             onClick = onClickEditCategory,
+                                            // ANZ -->
+                                            icon = MaterialSymbols.AutoMirroredRounded.Label,
+                                            // ANZ <--
                                         ),
                                     )
                                 }
@@ -260,6 +286,9 @@ fun AnimeToolbar(
                                         AppBar.OverflowAction(
                                             title = stringResource(MR.strings.action_migrate),
                                             onClick = onClickMigrate,
+                                            // ANZ -->
+                                            icon = MaterialSymbols.Rounded.SwapCalls,
+                                            // ANZ <--
                                         ),
                                     )
                                 }
@@ -268,13 +297,22 @@ fun AnimeToolbar(
                                         AppBar.OverflowAction(
                                             title = stringResource(MR.strings.action_share),
                                             onClick = onClickShare,
+                                            // ANZ -->
+                                            icon = MaterialSymbols.Rounded.Share,
+                                            // ANZ <--
                                         ),
                                     )
                                 }
+                                // ANZ -->
+                                add(AppBar.OverflowSeparator)
+                                // ANZ <--
                                 add(
                                     AppBar.OverflowAction(
                                         title = stringResource(MR.strings.action_edit_notes),
                                         onClick = onClickEditNotes,
+                                        // ANZ -->
+                                        icon = MaterialSymbols.Rounded.Notes,
+                                        // ANZ <--
                                     ),
                                 )
                                 // SY -->
@@ -283,6 +321,9 @@ fun AnimeToolbar(
                                         AppBar.OverflowAction(
                                             title = stringResource(MR.strings.merge_settings),
                                             onClick = onClickMerge,
+                                            // ANZ -->
+                                            icon = Icons.AutoMirrored.Outlined.CallMerge,
+                                            // ANZ <--
                                         ),
                                     )
                                 }
@@ -291,6 +332,9 @@ fun AnimeToolbar(
                                         AppBar.OverflowAction(
                                             title = stringResource(MR.strings.action_edit_info),
                                             onClick = onClickEditInfo,
+                                            // ANZ -->
+                                            icon = MaterialSymbols.Rounded.EditDocument,
+                                            // ANZ <--
                                         ),
                                     )
                                 }
@@ -299,6 +343,9 @@ fun AnimeToolbar(
                                         AppBar.OverflowAction(
                                             title = stringResource(KMR.strings.action_open_folder),
                                             onClick = onClickOpenAnimeFolder,
+                                            // ANZ -->
+                                            icon = MaterialSymbols.Rounded.Folder,
+                                            // ANZ <--
                                         ),
                                     )
                                 }
@@ -307,22 +354,36 @@ fun AnimeToolbar(
                                         AppBar.OverflowAction(
                                             title = stringResource(MR.strings.action_clear_anime),
                                             onClick = onClickClearAnime,
+                                            // ANZ -->
+                                            icon = MaterialSymbols.Rounded.DeleteSweep,
+                                            // ANZ <--
                                         ),
                                     )
                                 }
                                 if (onClickSuggestions != null) {
                                     add(
                                         AppBar.OverflowAction(
-                                            title = stringResource(tachiyomi.i18n.sy.SYMR.strings.az_recommends),
+                                            // ANZ -->
+                                            title = stringResource(AMR.strings.action_recommendations),
+                                            // ANZ <--
                                             onClick = onClickSuggestions,
+                                            // ANZ -->
+                                            icon = MaterialSymbols.Rounded.HeartPlus,
+                                            // ANZ <--
                                         ),
                                     )
                                 }
                                 if (onClickSettings != null) {
+                                    // ANZ -->
+                                    add(AppBar.OverflowSeparator)
+                                    // ANZ <--
                                     add(
                                         AppBar.OverflowAction(
                                             title = stringResource(MR.strings.settings),
                                             onClick = onClickSettings,
+                                            // ANZ -->
+                                            icon = MaterialSymbols.Rounded.Settings,
+                                            // ANZ <--
                                         ),
                                     )
                                 }

@@ -17,7 +17,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.offset
@@ -62,6 +61,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
 import `is`.xyz.mpv.Utils
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.roundedfilled.SkipNext
+import mihon.icons.materialsymbols.roundedfilled.SkipPrevious
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import kotlin.math.abs
@@ -75,7 +77,6 @@ fun MiddlePlayerControls(
     // middle
     isStopped: Boolean,
     isLoading: Boolean,
-    isLoadingEpisode: Boolean,
     controlsShown: Boolean,
     areControlsLocked: Boolean,
     showLoadingCircle: Boolean,

@@ -1,15 +1,12 @@
 package tachiyomi.data.anime
 
-import tachiyomi.domain.anime.model.SeasonAnime
 import kotlinx.coroutines.flow.Flow
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.DatabaseHandler
-import tachiyomi.data.FetchTypeColumnAdapter
-import tachiyomi.data.StringListColumnAdapter
-import tachiyomi.data.UpdateStrategyColumnAdapter
 import tachiyomi.domain.anime.model.Anime
 import tachiyomi.domain.anime.model.AnimeUpdate
+import tachiyomi.domain.anime.model.SeasonAnime
 import tachiyomi.domain.anime.repository.AnimeRepository
 import tachiyomi.domain.library.model.LibraryAnime
 import java.time.LocalDate
@@ -50,6 +47,12 @@ class AnimeRepositoryImpl(
     override suspend fun getFavorites(): List<Anime> {
         return handler.awaitList { animesQueries.getFavorites(AnimeMapper::mapAnime) }
     }
+
+    // ANZ -->
+    override suspend fun getFavoriteIds(): List<Long> {
+        return handler.awaitList { animesQueries.getFavoriteIds() }
+    }
+    // ANZ <--
 
     override suspend fun getSeenAnimeNotInLibrary(): List<Anime> {
         return handler.awaitList { animesQueries.getSeenAnimeNotInLibrary(AnimeMapper::mapAnime) }
@@ -135,6 +138,9 @@ class AnimeRepositoryImpl(
                 backgroundUrl = anime.backgroundUrl,
                 backgroundLastModified = anime.backgroundLastModified,
                 castMembers = anime.cast?.let(tachiyomi.data.CreditListColumnAdapter::encode),
+                // ANZ -->
+                memo = anime.memo,
+                // ANZ <--
             )
             animesQueries.selectLastInsertedRowId()
         }
@@ -169,7 +175,9 @@ class AnimeRepositoryImpl(
                     artist = value.artist,
                     author = value.author,
                     description = value.description,
-                    genre = value.genre?.let(StringListColumnAdapter::encode),
+                    // ANZ -->
+                    genre = value.genre,
+                    // ANZ <--
                     title = value.title,
                     status = value.status,
                     thumbnailUrl = value.thumbnailUrl,
@@ -183,10 +191,14 @@ class AnimeRepositoryImpl(
                     coverLastModified = value.coverLastModified,
                     dateAdded = value.dateAdded,
                     animeId = value.id,
-                    updateStrategy = value.updateStrategy?.let(UpdateStrategyColumnAdapter::encode),
+                    // ANZ -->
+                    updateStrategy = value.updateStrategy,
+                    // ANZ <--
                     version = value.version,
                     isSyncing = 0,
-                    fetchType = value.fetchType?.let(FetchTypeColumnAdapter::encode),
+                    // ANZ -->
+                    fetchType = value.fetchType,
+                    // ANZ <--
                     parentId = value.parentId,
                     seasonFlags = value.seasonFlags,
                     seasonNumber = value.seasonNumber,
@@ -194,6 +206,9 @@ class AnimeRepositoryImpl(
                     backgroundUrl = value.backgroundUrl,
                     backgroundLastModified = value.backgroundLastModified,
                     castMembers = value.cast?.let(tachiyomi.data.CreditListColumnAdapter::encode),
+                    // ANZ -->
+                    memo = value.memo,
+                    // ANZ <--
                 )
             }
         }

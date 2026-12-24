@@ -32,10 +32,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
@@ -55,9 +51,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.constraintlayout.compose.ConstraintLayout
-import androidx.compose.ui.platform.LocalContext
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.player.components.OutlinedNumericChooser
 import eu.kanade.tachiyomi.ui.player.PlayerActivity
@@ -65,6 +61,10 @@ import eu.kanade.tachiyomi.ui.player.controls.CARDS_MAX_WIDTH
 import eu.kanade.tachiyomi.ui.player.controls.panelCardsColors
 import eu.kanade.tachiyomi.ui.player.settings.SubtitlePreferences
 import kotlinx.coroutines.delay
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.ArrowDropDown
+import mihon.icons.materialsymbols.rounded.Close
+import mihon.icons.materialsymbols.rounded.Refresh
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
@@ -118,9 +118,11 @@ fun SubtitleDelayPanel(
         }
         LaunchedEffect(affectedSubtitle) {
             secondaryDelay = (
-                (mpv?.getPropertyDouble(
-                    if (affectedSubtitle == SubtitleDelayType.Both) "sub-delay" else "secondary-sub-delay",
-                ) ?: 0.0) * 1000
+                (
+                    mpv?.getPropertyDouble(
+                        if (affectedSubtitle == SubtitleDelayType.Both) "sub-delay" else "secondary-sub-delay",
+                    ) ?: 0.0
+                    ) * 1000
                 ).toInt()
             delay = ((mpv?.getPropertyDouble("sub-delay") ?: 0.0) * 1000).toInt()
         }
@@ -327,7 +329,7 @@ fun DelayCard(
                     onClick = onReset,
                     enabled = isDirectionPositive == null,
                 ) {
-                    Icon(Icons.Default.Refresh, null)
+                    Icon(MaterialSymbols.Rounded.Refresh, null)
                 }
             }
         }
@@ -357,7 +359,7 @@ fun SubtitleDelayTitle(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Icon(Icons.Default.ArrowDropDown, null)
+            Icon(MaterialSymbols.Rounded.ArrowDropDown, null)
             DropdownMenu(
                 expanded = showDropDownMenu,
                 onDismissRequest = { showDropDownMenu = false },
@@ -376,7 +378,7 @@ fun SubtitleDelayTitle(
         Spacer(Modifier.weight(1f))
         IconButton(onClose) {
             Icon(
-                Icons.Default.Close,
+                MaterialSymbols.Rounded.Close,
                 null,
                 modifier = Modifier.size(32.dp),
             )

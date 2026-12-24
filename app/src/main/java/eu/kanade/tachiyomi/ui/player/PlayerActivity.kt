@@ -22,18 +22,6 @@
 
 package eu.kanade.tachiyomi.ui.player
 
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import eu.kanade.domain.ui.UiPreferences
-import eu.kanade.presentation.theme.DynamicTachiyomiTheme
-import eu.kanade.tachiyomi.animesource.model.HttpServer
-import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
-import eu.kanade.tachiyomi.util.system.CoverColorObserver
-import tachiyomi.domain.anime.model.asAnimeCover
-import tachiyomi.presentation.core.util.collectAsState as collectAsStatePref
-
-
 import android.annotation.SuppressLint
 import android.app.PictureInPictureParams
 import android.content.BroadcastReceiver
@@ -44,12 +32,15 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.hardware.display.DisplayManager
 import android.media.AudioManager
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.DisplayMetrics
 import android.util.Rational
 import android.view.KeyEvent
@@ -62,6 +53,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -79,11 +73,14 @@ import animiru.feature.mpvfiles.MpvConfig
 import animiru.feature.mpvfiles.MpvConfig.Companion.MPV_DIR
 import com.hippo.unifile.UniFile
 import eu.kanade.domain.connections.service.ConnectionsPreferences
-import eu.kanade.presentation.theme.TachiyomiTheme
+import eu.kanade.domain.ui.UiPreferences
+import eu.kanade.presentation.theme.DynamicTachiyomiTheme
 import eu.kanade.tachiyomi.animesource.model.ChapterType
 import eu.kanade.tachiyomi.animesource.model.Hoster
+import eu.kanade.tachiyomi.animesource.model.HttpServer
 import eu.kanade.tachiyomi.animesource.model.SerializableHoster.Companion.serialize
 import eu.kanade.tachiyomi.animesource.model.Video
+import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
 import eu.kanade.tachiyomi.data.connections.discord.PlayerData
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
@@ -97,19 +94,23 @@ import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.player.controls.PlayerControls
 import eu.kanade.tachiyomi.ui.player.settings.AdvancedPlayerPreferences
 import eu.kanade.tachiyomi.ui.player.settings.AudioPreferences
+import eu.kanade.tachiyomi.ui.player.settings.DecoderPreferences
 import eu.kanade.tachiyomi.ui.player.settings.GesturePreferences
 import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
 import eu.kanade.tachiyomi.ui.player.settings.SubtitlePreferences
 import eu.kanade.tachiyomi.ui.player.utils.ChapterUtils.Companion.getStringRes
+import eu.kanade.tachiyomi.util.system.CoverColorObserver
 import eu.kanade.tachiyomi.util.system.powerManager
+import eu.kanade.tachiyomi.util.system.resetRefreshRate
 import eu.kanade.tachiyomi.util.system.toShareIntent
 import eu.kanade.tachiyomi.util.system.toast
 import `is`.xyz.mpv.MPV
 import `is`.xyz.mpv.MPVNode
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -120,20 +121,28 @@ import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.core.common.util.lang.launchUI
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.anime.model.asAnimeCover
 import tachiyomi.i18n.MR
-
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import java.util.Calendar
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.time.Duration.Companion.milliseconds
+import tachiyomi.presentation.core.util.collectAsState as collectAsStatePref
+
+// ANZ -->
+private const val DISPLAY_RESYNC_FAST_MS = 60L
+private const val DISPLAY_RESYNC_MEDIUM_MS = 200L
+private const val DISPLAY_RESYNC_SLOW_MS = 500L
+private const val DISPLAY_RESYNC_SETTLE_MS = 1200L
+// ANZ <--
 
 class PlayerActivity : BaseActivity() {
     // ANZ -->
     private var httpServer: HttpServer? = null
     internal val viewModel by viewModels<PlayerViewModel>()
     internal val player by lazy { AniyomiMPVView(this, null) }
+
     // ANZ <--
     private val mpv by lazy { viewModel.mpv }
     private val playerObserver by lazy { PlayerObserver(this) }
@@ -147,6 +156,60 @@ class PlayerActivity : BaseActivity() {
     private val audioPreferences: AudioPreferences = Injekt.get()
     private val advancedPlayerPreferences: AdvancedPlayerPreferences = Injekt.get()
     private val subtitlePreferences: SubtitlePreferences = Injekt.get()
+
+    // ANZ -->
+    private val decoderPreferences: DecoderPreferences = Injekt.get()
+    private val displayManager by lazy { getSystemService(DISPLAY_SERVICE) as? DisplayManager }
+    private val displaySyncHandler = Handler(Looper.getMainLooper())
+    private var isDisplayListenerRegistered = false
+
+    private val displayResyncRunnable = Runnable {
+        if (!isDestroyed && !isFinishing && !player.isExiting && decoderPreferences.smoothMotion().get()) {
+            syncInterpolationDisplayFps(mpv, decoderPreferences, this)
+        }
+    }
+
+    internal fun scheduleDisplayFpsResync() {
+        displaySyncHandler.removeCallbacks(displayResyncRunnable)
+        displaySyncHandler.postDelayed(displayResyncRunnable, DISPLAY_RESYNC_FAST_MS)
+        displaySyncHandler.postDelayed(displayResyncRunnable, DISPLAY_RESYNC_MEDIUM_MS)
+        displaySyncHandler.postDelayed(displayResyncRunnable, DISPLAY_RESYNC_SLOW_MS)
+        displaySyncHandler.postDelayed(displayResyncRunnable, DISPLAY_RESYNC_SETTLE_MS)
+    }
+
+    internal fun cancelDisplayFpsResync() {
+        displaySyncHandler.removeCallbacks(displayResyncRunnable)
+    }
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+
+        override fun onDisplayRemoved(displayId: Int) = Unit
+
+        override fun onDisplayChanged(displayId: Int) {
+            if (isDestroyed || isFinishing) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val currentDisplayId = runCatching { display?.displayId }.getOrNull()
+                if (currentDisplayId != null && displayId != currentDisplayId) return
+            }
+            if (decoderPreferences.smoothMotion().get()) {
+                syncInterpolationDisplayFps(mpv, decoderPreferences, this@PlayerActivity)
+            }
+        }
+    }
+
+    private fun registerDisplayListener() {
+        if (isDisplayListenerRegistered) return
+        displayManager?.registerDisplayListener(displayListener, displaySyncHandler)
+        isDisplayListenerRegistered = true
+    }
+
+    private fun unregisterDisplayListener() {
+        if (!isDisplayListenerRegistered) return
+        displayManager?.unregisterDisplayListener(displayListener)
+        isDisplayListenerRegistered = false
+    }
+    // ANZ <--
 
     // ANK -->
     private val mpvConfig: MpvConfig = Injekt.get()
@@ -220,14 +283,26 @@ class PlayerActivity : BaseActivity() {
         private const val MPV_COPY_AWAIT_TIMEOUT_MS = 5_000L
         // ANK <--
 
-        // ANK -->
-        /** mpv option names start alphanumeric and hold nothing but these; anything else is not one. */
-        private val MPV_OPTION_NAME_REGEX = Regex("^[a-zA-Z0-9][a-zA-Z0-9_-]*$")
-
-        /** A value made up of only these needs none of mpv's escaping mechanisms. */
-        private val MPV_PLAIN_OPTION_VALUE_REGEX = Regex("^[a-zA-Z0-9_.:/+-]*$")
-        // ANK <--
+        // ANZ -->
+        private const val STATE_ANIME_ID = "state_anime_id"
+        private const val STATE_EPISODE_ID = "state_episode_id"
+        // ANZ <--
     }
+
+    // ANZ -->
+    private fun syncIntentWithCurrentEpisode(episodeId: Long, animeId: Long? = null) {
+        val currentIntent = intent ?: return
+        if (animeId != null) {
+            currentIntent.putExtra("animeId", animeId)
+        }
+        if (currentIntent.getLongExtra("episodeId", -1L) != episodeId) {
+            currentIntent.putExtra("episodeId", episodeId)
+            currentIntent.removeExtra("hostList")
+            currentIntent.removeExtra("hostIndex")
+            currentIntent.removeExtra("vidIndex")
+        }
+    }
+    // ANZ <--
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -261,6 +336,10 @@ class PlayerActivity : BaseActivity() {
                 withUIContext {
                     setInitialEpisodeError(exception)
                 }
+                // ANZ -->
+                viewModel.updateIsLoadingHosters(false) // ANZ
+                return@launchNonCancellable
+                // ANZ <--
             }
 
             viewModel.updateIsLoadingHosters(false)
@@ -294,8 +373,6 @@ class PlayerActivity : BaseActivity() {
         setupPlayerAudio()
         setupMediaSession()
         setupPlayerOrientation()
-
-
 
         Thread.setDefaultUncaughtExceptionHandler { _, throwable ->
             runOnUiThread {
@@ -372,6 +449,17 @@ class PlayerActivity : BaseActivity() {
         viewModel.viewModelScope.launchIO {
             updateDiscordRPC(exitingPlayer = false)
         }
+        // ANZ -->
+        combine(
+            viewModel.currentAnime.filterNotNull(),
+            viewModel.currentEpisode.filterNotNull(),
+        ) { anime, episode -> anime to episode }
+            .onEach { (anime, episode) ->
+                episode.id?.let { syncIntentWithCurrentEpisode(it, anime.id) }
+                updateDiscordRPC(exitingPlayer = false)
+            }
+            .launchIn(lifecycleScope)
+        // ANZ <--
         // <-- AM (DISCORD)
 
         // Cast -->
@@ -379,7 +467,20 @@ class PlayerActivity : BaseActivity() {
         // <-- Cast
 
         setContent {
-            TachiyomiTheme {
+            // ANZ -->
+            val uiPreferences = remember { Injekt.get<UiPreferences>() }
+            val dynamicAnimeTheme by uiPreferences.dynamicAnimeTheme().collectAsStatePref()
+            val dynamicPlayerTheme by uiPreferences.dynamicPlayerTheme().collectAsStatePref()
+            val anime by viewModel.currentAnime.collectAsState()
+            val vibrantColor = remember(anime?.id) {
+                anime?.let { CoverColorObserver.get(it.id) ?: it.asAnimeCover().vibrantCoverColor }
+            }
+            DynamicTachiyomiTheme(
+                animate = false,
+                colorSeed = vibrantColor,
+                enabled = dynamicAnimeTheme && dynamicPlayerTheme,
+            ) {
+                // ANZ <--
                 Box(modifier = Modifier.fillMaxSize()) {
                     AndroidView(
                         factory = { player },
@@ -403,7 +504,9 @@ class PlayerActivity : BaseActivity() {
                         // ANZ <--
                     )
                 }
+                // ANZ -->
             }
+            // ANZ <--
         }
 
         // ANK -->
@@ -416,6 +519,19 @@ class PlayerActivity : BaseActivity() {
         )
         // ANK <--
 
+        // ANZ -->
+        savedInstanceState?.let { state ->
+            val savedAnimeId = state.getLong(STATE_ANIME_ID, -1L)
+            val savedEpisodeId = state.getLong(STATE_EPISODE_ID, -1L)
+            if (savedEpisodeId != -1L) {
+                syncIntentWithCurrentEpisode(
+                    episodeId = savedEpisodeId,
+                    animeId = savedAnimeId.takeIf { it != -1L },
+                )
+            }
+        }
+        // ANZ <--
+
         onNewIntent(this.intent)
     }
 
@@ -423,6 +539,7 @@ class PlayerActivity : BaseActivity() {
         player.isExiting = true
 
         // ANZ -->
+        viewModel.stopActivePreloadHttpServer()
         val serverToStop = httpServer
         httpServer = null
         if (serverToStop != null) {
@@ -461,10 +578,17 @@ class PlayerActivity : BaseActivity() {
         // ANK <--
 
         // AM (DISCORD) -->
-        updateDiscordRPC(exitingPlayer = true)
+        // ANZ -->
+        if (!isInPictureInPictureMode) {
+            updateDiscordRPC(exitingPlayer = true)
+        }
+        // ANZ <--
         // <-- AM (DISCORD)
 
         // ANZ -->
+        cancelDisplayFpsResync()
+        unregisterDisplayListener()
+        resetRefreshRate()
         pipReceiver?.let {
             runCatching { unregisterReceiver(it) }
             pipReceiver = null
@@ -482,7 +606,11 @@ class PlayerActivity : BaseActivity() {
         castManager.maintainCastSessionBackground()
 
         // AM (DISCORD) -->
-        updateDiscordRPC(exitingPlayer = true)
+        // ANZ -->
+        if (!isInPictureInPictureMode) {
+            updateDiscordRPC(exitingPlayer = true)
+        }
+        // ANZ <--
         // <-- AM (DISCORD)
 
         if (isInPictureInPictureMode) {
@@ -493,6 +621,7 @@ class PlayerActivity : BaseActivity() {
         player.isExiting = true
 
         // ANZ -->
+        viewModel.stopActivePreloadHttpServer()
         val serverToStop = httpServer
         httpServer = null
         if (serverToStop != null) {
@@ -544,9 +673,15 @@ class PlayerActivity : BaseActivity() {
             }
             viewModel.pause()
         } else if (!isInPictureInPictureMode || !powerManager.isInteractive) {
+            viewModel.clearPreload(clearMpvPlaylist = true)
             viewModel.saveCurrentEpisodeWatchingProgress()
             viewModel.pause()
         }
+        // ANZ <--
+
+        // ANZ -->
+        cancelDisplayFpsResync()
+        unregisterDisplayListener()
         // ANZ <--
 
         super.onStop()
@@ -589,8 +724,24 @@ class PlayerActivity : BaseActivity() {
         // ANK <--
     }
 
+    // ANZ -->
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && !player.isExiting && decoderPreferences.smoothMotion().get()) {
+            syncInterpolationDisplayFps(mpv, decoderPreferences, this)
+            scheduleDisplayFpsResync()
+        }
+    }
+    // ANZ <--
+
     override fun onStart() {
         super.onStart()
+        // ANZ -->
+        registerDisplayListener()
+        if (decoderPreferences.smoothMotion().get()) {
+            applyInterpolation(mpv, decoderPreferences, this, player)
+        }
+        // ANZ <--
         setPictureInPictureParams(createPipParams())
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.setFlags(
@@ -763,6 +914,9 @@ class PlayerActivity : BaseActivity() {
             // Restoring instead of applying the stored VideoAspect keeps a custom aspect ratio
             // alive across rotation; applying the preset cleared `video-aspect-override`.
             viewModel.restoreAspectRatio()
+            if (decoderPreferences.smoothMotion().get()) {
+                applyInterpolation(mpv, decoderPreferences, this, player)
+            }
             // ANZ <--
         } else {
             viewModel.hideControls()
@@ -779,9 +933,6 @@ class PlayerActivity : BaseActivity() {
     @Suppress("unused")
     internal fun onObserverEvent(property: String, value: Long) {
         if (player.isExiting) return
-        when (property) {
-            "vo-delayed-frame-count" -> PlayerStats.delayedFrames.value = value
-        }
     }
 
     @Suppress("unused")
@@ -792,10 +943,6 @@ class PlayerActivity : BaseActivity() {
     internal fun onObserverEvent(property: String, value: Boolean) {
         if (player.isExiting) return
         when (property) {
-            "interpolation" -> PlayerStats.isInterpolating.value = value
-            // ANZ -->
-            "gpu-dumb-mode" -> PlayerStats.gpuDumbMode.value = value
-            // ANZ <--
             "pause" if value -> {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
@@ -816,13 +963,6 @@ class PlayerActivity : BaseActivity() {
 
     internal fun onObserverEvent(property: String, value: String) {
         if (player.isExiting) return
-        when (property) {
-            "video-sync" -> PlayerStats.videoSync.value = value
-            "tscale" -> PlayerStats.tscale.value = value
-            // ANZ -->
-            "current-vo" -> PlayerStats.currentVo.value = value
-            // ANZ <--
-        }
         when (property.substringBeforeLast("/")) {
             "user-data/aniyomi" -> viewModel.handleLuaInvocation(property, value)
         }
@@ -832,9 +972,6 @@ class PlayerActivity : BaseActivity() {
     internal fun onObserverEvent(property: String, value: Double) {
         if (player.isExiting) return
         when (property) {
-            "display-fps", "override-display-fps" -> PlayerStats.displayFps.value = value
-            "estimated-display-fps" -> PlayerStats.estimatedDisplayFps.value = value
-            "mistime" -> PlayerStats.mistime.value = value
             "video-params/aspect" -> {
                 if (isPipSupportedAndEnabled) createPipParams()
                 // ANZ -->
@@ -854,17 +991,42 @@ class PlayerActivity : BaseActivity() {
     internal fun event(eventId: Int, node: MPVNode) {
         if (player.isExiting) return
         when (eventId) {
+            // ANZ -->
+            MPV.mpvEvent.MPV_EVENT_START_FILE -> {
+                val entryId = node["playlist_entry_id"]?.asInt()
+                if (viewModel.onMpvStartFile(entryId)) {
+                    runOnUiThread {
+                        if (isInPictureInPictureMode && playerPreferences.pipEpisodeToasts().get()) {
+                            val title = viewModel.currentAnime.value?.title.orEmpty()
+                            val epName = viewModel.currentEpisode.value?.name.orEmpty()
+                            if (title.isNotEmpty() || epName.isNotEmpty()) {
+                                toast("$title - $epName".trim(' ', '-'))
+                            }
+                        }
+                        updateDiscordRPC(exitingPlayer = false)
+                    }
+                }
+            }
+            // ANZ <--
             MPV.mpvEvent.MPV_EVENT_FILE_LOADED -> {
                 viewModel.viewModelScope.launchIO { fileLoaded() }
             }
             MPV.mpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
                 player.isExiting = false
                 // ANZ -->
+                viewModel.onMpvPlaybackRestart()
                 viewModel.restoreAspectRatio()
+                updateDiscordRPC(exitingPlayer = false)
                 // ANZ <--
             }
             MPV.mpvEvent.MPV_EVENT_END_FILE -> {
+                // ANZ -->
+                val entryId = node["playlist_entry_id"]?.asInt()
                 val errorNode = node.asMap()?.get("file_error") ?: return
+                if (viewModel.tryRecoverPlaylistNextError(entryId)) {
+                    return
+                }
+                // ANZ <--
                 var errorMessage = errorNode.asString() ?: "Error: File ended"
                 val httpError = playerObserver.httpError
                 if (!httpError.isNullOrEmpty()) {
@@ -890,7 +1052,7 @@ class PlayerActivity : BaseActivity() {
 
     // ANZ -->
     fun createPipParams(isPaused: Boolean? = null): PictureInPictureParams {
-    // ANZ <--
+        // ANZ <--
         val builder = PictureInPictureParams.Builder()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val anime = viewModel.currentAnime.value
@@ -1169,6 +1331,10 @@ class PlayerActivity : BaseActivity() {
         if (!isChangingConfigurations) {
             viewModel.onSaveInstanceStateNonConfigurationChange()
         }
+        // ANZ -->
+        viewModel.currentAnime.value?.id?.let { outState.putLong(STATE_ANIME_ID, it) }
+        viewModel.currentEpisode.value?.id?.let { outState.putLong(STATE_EPISODE_ID, it) }
+        // ANZ <--
         super.onSaveInstanceState(outState)
     }
 
@@ -1180,6 +1346,11 @@ class PlayerActivity : BaseActivity() {
     internal fun changeEpisode(episodeId: Long?, autoPlay: Boolean = false) {
         viewModel.sheetShown.update { _ -> Sheets.None }
         viewModel.panelShown.update { _ -> Panels.None }
+        // ANZ -->
+        if (viewModel.tryPlaylistNextHandoff(episodeId)) {
+            return
+        }
+        // ANZ <--
         viewModel.pause()
         viewModel.clearTracks()
         viewModel.isLoading.update { _ -> true }
@@ -1262,6 +1433,7 @@ class PlayerActivity : BaseActivity() {
         }
 
         // ANZ -->
+        viewModel.stopActivePreloadHttpServer()
         val serverToStop = httpServer
         httpServer = null
         if (serverToStop != null) {
@@ -1321,44 +1493,15 @@ class PlayerActivity : BaseActivity() {
             Pair("aid", "no"),
         )
 
+        val effectiveArgs = withDashDemuxerIfNeeded(url, mpvArgs)
+
         mpv.command(
             "loadfile",
             url,
             "replace",
             "0",
-            formatMpvOptions(mpvArgs + forcedOptions),
+            formatMpvOptions(effectiveArgs + forcedOptions),
         )
-    }
-
-    /**
-     * Formats [options] for the `options` argument of `loadfile`.
-     *
-     * mpv parses that argument as its own `key=value` list and never hands it to a shell, so the
-     * FFmpeg sanitizers must not be reused here: they reject values mpv accepts (`$`, `(`, `\`, or
-     * anything starting with `-`) and they *throw*, which would tear down the event collector that
-     * calls [setVideo] -- or crash the app outright from [torrentLinkHandler]'s coroutine.
-     *
-     * Any value the list syntax itself would otherwise eat -- one holding a `,`, a quote, or
-     * whitespace -- is emitted with mpv's `%<bytes>%<value>` escaping. Quoting cannot do the job:
-     * mpv's quoted form ends at the first `"` and has no escape for a literal one, so a value
-     * containing a quote used to produce an unparsable list and lose every option in it. Option
-     * names are validated rather than escaped, since a name mpv could not accept is a mistake in
-     * the extension either way.
-     */
-    private fun formatMpvOptions(options: List<Pair<String, String>>): String {
-        val (valid, invalid) = options.partition { (option, _) -> MPV_OPTION_NAME_REGEX.matches(option) }
-
-        invalid.forEach { (option, _) ->
-            logcat(LogPriority.WARN) { "Ignoring mpv option with unusable name: $option" }
-        }
-
-        return valid.joinToString(",") { (option, value) ->
-            if (MPV_PLAIN_OPTION_VALUE_REGEX.matches(value)) {
-                "$option=$value"
-            } else {
-                "$option=%${value.toByteArray().size}%$value"
-            }
-        }
     }
     // ANK <--
 
@@ -1498,7 +1641,7 @@ class PlayerActivity : BaseActivity() {
 
     // ANZ -->
     private fun changeVideoAspect(aspect: VideoAspect, showUpdate: Boolean = true) {
-    // ANZ <--
+        // ANZ <--
         var ratio = -1.0
         val pan: Double
         when (aspect) {
@@ -1559,20 +1702,34 @@ class PlayerActivity : BaseActivity() {
     private fun fileLoaded() {
         if (player.isExiting) return
 
-        setMpvOptions()
+        // ANZ -->
+        val isPreparedHandoff = viewModel.consumePreparedHandoffFileLoaded()
+        if (isPreparedHandoff) {
+            viewModel.ensureTracksLoadedIfNeeded()
+        }
+        // ANZ <--
+        if (!isPreparedHandoff) {
+            setMpvOptions()
+        }
         setMpvMediaTitle()
         // ANZ -->
-        runOnUiThread { setupPlayerOrientation() }
+        if (!isPreparedHandoff) {
+            runOnUiThread { setupPlayerOrientation() }
+        }
         // ANZ <--
         setupChapters()
-        viewModel.checkFileLoaded()
-        // ANZ -->
-        viewModel.restoreAspectRatio()
-        // ANZ <--
+        if (!isPreparedHandoff) {
+            viewModel.checkFileLoaded()
+            // ANZ -->
+            viewModel.restoreAspectRatio()
+            updateDiscordRPC(exitingPlayer = false)
+            // ANZ <--
+        }
 
         // aniSkip stuff
         viewModel.viewModelScope.launchIO {
-            if (viewModel.introSkipEnabled && playerPreferences.aniSkipEnabled().get() &&
+            if (viewModel.introSkipEnabled &&
+                playerPreferences.aniSkipEnabled().get() &&
                 !(playerPreferences.disableAniSkipOnChapters().get() && viewModel.getChapterCount() > 0)
             ) {
                 viewModel.aniSkipResponse(viewModel.duration.value)?.let {
@@ -1667,6 +1824,9 @@ class PlayerActivity : BaseActivity() {
         lifecycleScope.launchIO {
             try {
                 if (!exitingPlayer) {
+                    // ANZ -->
+                    DiscordRPCService.start(this@PlayerActivity.applicationContext)
+                    // ANZ <--
                     val anime = viewModel.currentAnime.value ?: return@launchIO
                     val episode = viewModel.currentEpisode.value ?: return@launchIO
                     val isPaused = viewModel.paused.value == true
@@ -1674,17 +1834,13 @@ class PlayerActivity : BaseActivity() {
                     val (startTime, endTime) = if (isPaused) {
                         Pair(0L, 0L)
                     } else {
-                        val currentPosition = (viewModel.pos.value ?: 0).toLong() * 1000
-                        val duration = (viewModel.duration.value ?: 1440).toLong() * 1000
-
-                        val startTimestamp = Calendar.getInstance().apply {
-                            timeInMillis = System.currentTimeMillis() - currentPosition
-                        }
-                        val endTimestamp = Calendar.getInstance().apply {
-                            timeInMillis = startTimestamp.timeInMillis
-                            add(Calendar.MILLISECOND, duration.toInt())
-                        }
-                        Pair(startTimestamp.timeInMillis, endTimestamp.timeInMillis)
+                        // ANZ -->
+                        val currentPositionMs = (viewModel.pos.value ?: 0).coerceAtLeast(0).toLong() * 1000L
+                        val durationSec = viewModel.duration.value ?: 0
+                        val startMs = System.currentTimeMillis() - currentPositionMs
+                        val endMs = if (durationSec > 0) startMs + durationSec.toLong() * 1000L else null
+                        Pair(startMs, endMs)
+                        // ANZ <--
                     }
 
                     val formattedEpisodeNumber = if (connectionsPreferences.useChapterTitles().get()) {

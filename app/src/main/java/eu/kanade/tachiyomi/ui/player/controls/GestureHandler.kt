@@ -18,23 +18,17 @@
 package eu.kanade.tachiyomi.ui.player.controls
 
 import android.content.pm.PackageManager
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeGestures
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -43,11 +37,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -55,37 +47,37 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.util.fastAll
 import androidx.compose.ui.util.fastAny
 import androidx.compose.ui.util.fastForEach
-import eu.kanade.presentation.player.components.LeftSideOvalShape
-import eu.kanade.presentation.player.components.RightSideOvalShape
-import eu.kanade.presentation.theme.playerRippleConfiguration
 import eu.kanade.tachiyomi.ui.player.LongPressAction
-import eu.kanade.tachiyomi.ui.player.Panels
 import eu.kanade.tachiyomi.ui.player.PausedLongPressAction
 import eu.kanade.tachiyomi.ui.player.PlayerUpdates
 import eu.kanade.tachiyomi.ui.player.PlayerViewModel
 import eu.kanade.tachiyomi.ui.player.Sheets
-import eu.kanade.tachiyomi.ui.player.videoDisplaySize
 import eu.kanade.tachiyomi.ui.player.settings.AudioPreferences
 import eu.kanade.tachiyomi.ui.player.settings.GesturePreferences
 import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
+import eu.kanade.tachiyomi.ui.player.videoDisplaySize
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import tachiyomi.i18n.MR
-import tachiyomi.presentation.core.util.collectAsState as collectAsStatePref
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.pow
+import kotlin.math.round
 import kotlin.math.sqrt
+import tachiyomi.presentation.core.util.collectAsState as collectAsStatePref
 
 // ANZ -->
 private const val MIN_SPEED = 0.5f
 private const val MAX_SPEED = 4.0f
-private const val SPEED_GESTURE_SENSITIVITY = 0.0035
+private const val SPEED_GESTURE_SENSITIVITY_DP = 0.01f
+private const val SPEED_SNAP_STEP_DIVISOR = 2.0
+private const val SPEED_RELEASE_RAMP_MS = 160L
+private const val LONG_PRESS_MOVE_SLOP_MULTIPLIER = 1.5f
+private const val MIN_DRAG_PIXEL_DELTA = 1f
 // ANZ <--
 
 @Composable
@@ -101,7 +93,6 @@ fun GestureHandler(
     val panelShown by viewModel.panelShown.collectAsState()
     val allowGesturesInPanels by playerPreferences.allowGestures().collectAsStatePref()
     val duration by viewModel.duration.collectAsState()
-    val position by viewModel.pos.collectAsState()
     val controlsShown by viewModel.controlsShown.collectAsState()
     val areControlsLocked by viewModel.areControlsLocked.collectAsState()
     val seekAmount by viewModel.doubleTapSeekAmount.collectAsState()
@@ -126,7 +117,7 @@ fun GestureHandler(
     val videoZoomGesture by gesturePreferences.gestureVideoZoom().collectAsStatePref()
     val preciseSeeking by gesturePreferences.playerSmoothSeek().collectAsStatePref()
     val showSeekbar by gesturePreferences.showSeekBar().collectAsStatePref()
-    
+
     val longPressAction by gesturePreferences.longPressAction().collectAsStatePref()
     val pausedLongPressAction by gesturePreferences.pausedLongPressAction().collectAsStatePref()
     val longPressSliding by gesturePreferences.gestureLongPressSpeedSliding().collectAsStatePref()
@@ -140,37 +131,66 @@ fun GestureHandler(
     val isTv = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
-    
-    var speedRampJob by remember { mutableStateOf<Job?>(null) }
+
+    // ANZ -->
+    var speedUiHideJob by remember { mutableStateOf<Job?>(null) }
     var longPressJob by remember { mutableStateOf<Job?>(null) }
     var originalSpeed by remember { mutableFloatStateOf(1f) }
     var wasPaused by remember { mutableStateOf(false) }
     var isSpeedLongPress by remember { mutableStateOf(false) }
+    var isLongPressActive by remember { mutableStateOf(false) }
 
-    fun rampSpeed(targetSpeed: Float, updateUi: Boolean = true, onComplete: () -> Unit = {}) {
-        speedRampJob?.cancel()
-        speedRampJob = scope.launch {
-            // ANZ -->
-            var currentSpeed = viewModel.mpv.getPropertyDouble("speed")?.toFloat() ?: 1f
-            val step = if (targetSpeed > currentSpeed) 0.1f else -0.1f
-
-            while (if (step > 0) currentSpeed < targetSpeed else currentSpeed > targetSpeed) {
-                if (abs(targetSpeed - currentSpeed) <= 0.1f) {
-                    currentSpeed = targetSpeed
-                } else {
-                    currentSpeed += step
-                }
-
-                viewModel.mpv.setPropertyDouble("speed", currentSpeed.toDouble())
-                if (updateUi) viewModel.playerUpdate.update { PlayerUpdates.DoubleSpeed(currentSpeed, false) }
-                delay(16)
-            }
-            viewModel.mpv.setPropertyDouble("speed", targetSpeed.toDouble())
-            // ANZ <--
-            if (updateUi) viewModel.playerUpdate.update { PlayerUpdates.DoubleSpeed(targetSpeed, false) }
-            onComplete()
+    fun startSpeedLongPress(targetSpeed: Float) {
+        val currentSpeed = viewModel.playbackSpeed.value ?: playerPreferences.playerSpeed().get()
+        originalSpeed = currentSpeed
+        isSpeedLongPress = true
+        speedUiHideJob?.cancel()
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        viewModel.isLongPressing.update { true }
+        viewModel.setSpeed(targetSpeed)
+        viewModel.playerUpdate.update {
+            PlayerUpdates.DoubleSpeed(
+                speed = targetSpeed,
+                isDragging = false,
+                fromSpeed = currentSpeed,
+            )
         }
     }
+
+    fun finishSpeedLongPress(animateDown: Boolean) {
+        val wasPausedOriginally = wasPaused
+        viewModel.isLongPressing.update { false }
+        isSpeedLongPress = false
+        viewModel.setSpeed(originalSpeed)
+        if (wasPausedOriginally) viewModel.pause()
+        speedUiHideJob?.cancel()
+        if (animateDown) {
+            viewModel.playerUpdate.update {
+                PlayerUpdates.DoubleSpeed(speed = originalSpeed, isDragging = false)
+            }
+            speedUiHideJob = scope.launch {
+                delay(SPEED_RELEASE_RAMP_MS)
+                viewModel.playerUpdate.update { PlayerUpdates.None }
+            }
+        } else {
+            viewModel.playerUpdate.update { PlayerUpdates.None }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            longPressJob?.cancel()
+            speedUiHideJob?.cancel()
+            if (viewModel.isLongPressing.value) {
+                viewModel.isLongPressing.update { false }
+                isSpeedLongPress = false
+                viewModel.setSpeed(originalSpeed)
+                if (wasPaused) viewModel.pause()
+                viewModel.playerUpdate.update { PlayerUpdates.None }
+            }
+        }
+    }
+    // ANZ <--
 
     Box(
         modifier = modifier
@@ -257,10 +277,11 @@ fun GestureHandler(
                     val startPosition = down.position
                     // ANZ -->
                     originalSpeed = viewModel.playbackSpeed.value ?: playerPreferences.playerSpeed().get()
-                    // ANZ <--
                     wasPaused = false
                     isSpeedLongPress = false
-                    
+                    isLongPressActive = false
+                    // ANZ <--
+
                     val press = PressInteraction.Press(
                         down.position.copy(x = if (down.position.x > size.width * 3 / 5) down.position.x - size.width * 0.6f else down.position.x),
                     )
@@ -279,6 +300,8 @@ fun GestureHandler(
                         }
                     }
 
+                    // ANZ -->
+                    var completedNormally = false
                     try {
                         if (!areControlsLocked) {
                             longPressJob?.cancel()
@@ -288,39 +311,41 @@ fun GestureHandler(
                                 wasPaused = isPaused
                                 if (isPaused) {
                                     when (pausedLongPressAction) {
-                                        PausedLongPressAction.Screenshot -> viewModel.sheetShown.update { Sheets.Screenshot }
+                                        PausedLongPressAction.Screenshot -> {
+                                            isLongPressActive = true
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            viewModel.sheetShown.update { Sheets.Screenshot }
+                                        }
                                         PausedLongPressAction.Play2x -> {
-                                            viewModel.isLongPressing.update { true }
-                                            isSpeedLongPress = true
+                                            isLongPressActive = true
                                             viewModel.unpause()
-                                            // ANZ -->
-                                            originalSpeed = viewModel.mpv.getPropertyDouble("speed")?.toFloat() ?: 1f
-                                            // ANZ <--
-                                            rampSpeed(playerPreferences.playerSpeedLongPress().get())
+                                            startSpeedLongPress(playerPreferences.playerSpeedLongPress().get())
                                         }
                                         else -> {}
                                     }
                                 } else {
-                                    if (longPressAction == LongPressAction.Speed) {
-                                        viewModel.isLongPressing.update { true }
-                                        isSpeedLongPress = true
-                                        // ANZ -->
-                                        originalSpeed = viewModel.mpv.getPropertyDouble("speed")?.toFloat() ?: 1f
-                                        // ANZ <--
-                                        rampSpeed(playerPreferences.playerSpeedLongPress().get())
-                                    } else if (longPressAction == LongPressAction.Screenshot) {
-                                        viewModel.sheetShown.update { Sheets.Screenshot }
+                                    when (longPressAction) {
+                                        LongPressAction.Speed -> {
+                                            isLongPressActive = true
+                                            startSpeedLongPress(playerPreferences.playerSpeedLongPress().get())
+                                        }
+                                        LongPressAction.Screenshot -> {
+                                            isLongPressActive = true
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            viewModel.sheetShown.update { Sheets.Screenshot }
+                                        }
+                                        LongPressAction.None -> {}
                                     }
                                 }
                             }
                         }
 
-                        var up: androidx.compose.ui.input.pointer.PointerInputChange? = null
+                        var up: PointerInputChange? = null
                         var lastX = down.position.x
                         var unsnappedCurrentSpeed = originalSpeed.toDouble()
                         var hasInitializedDragSpeed = false
                         var currentSnappedSpeed = playerPreferences.playerSpeedLongPress().get()
-                        
+
                         while (true) {
                             val event = awaitPointerEvent()
                             if (event.changes.fastAny { it.isConsumed } && !viewModel.isLongPressing.value) {
@@ -336,41 +361,50 @@ fun GestureHandler(
                                 up = pointer
                                 break
                             }
-                            
+
                             val distance = (pointer.position - startPosition).getDistance()
                             if (!viewModel.isLongPressing.value) {
-                                if (distance > viewConfiguration.touchSlop * 1.5f) {
+                                if (distance > viewConfiguration.touchSlop * LONG_PRESS_MOVE_SLOP_MULTIPLIER) {
                                     longPressJob?.cancel()
                                     if (abs(pointer.position.y - startPosition.y) > abs(pointer.position.x - startPosition.x)) break
                                 }
                             } else {
                                 pointer.consume()
-                                if (longPressSliding && isSpeedLongPress && viewModel.paused.value == false) {
+                                if (longPressSliding && isSpeedLongPress) {
                                     val dragDistance = abs(pointer.position.x - startPosition.x)
                                     if (hasInitializedDragSpeed || dragDistance > viewConfiguration.touchSlop) {
                                         if (!hasInitializedDragSpeed) {
-                                            // ANZ -->
-                                            unsnappedCurrentSpeed = maxOf(
-                                                playerPreferences.playerSpeedLongPress().get(),
-                                                viewModel.mpv.getPropertyDouble("speed")?.toFloat() ?: 1f,
-                                            ).toDouble()
-                                            currentSnappedSpeed = (Math.round(unsnappedCurrentSpeed * 2.0) / 2.0).toFloat().coerceIn(MIN_SPEED, MAX_SPEED)
-                                            // ANZ <--
+                                            val activeLongPressSpeed = playerPreferences.playerSpeedLongPress().get()
+                                            unsnappedCurrentSpeed = activeLongPressSpeed.toDouble()
+                                                .coerceIn(MIN_SPEED.toDouble(), MAX_SPEED.toDouble())
+                                            currentSnappedSpeed = activeLongPressSpeed
                                             hasInitializedDragSpeed = true
                                             lastX = pointer.position.x
+                                            viewModel.playerUpdate.update {
+                                                PlayerUpdates.DoubleSpeed(currentSnappedSpeed, isDragging = true)
+                                            }
                                         }
                                         val diffX = pointer.position.x - lastX
-                                        if (abs(diffX) > 1f) {
-                                            // ANZ -->
-                                            unsnappedCurrentSpeed = (unsnappedCurrentSpeed + diffX * SPEED_GESTURE_SENSITIVITY).coerceIn(MIN_SPEED.toDouble(), MAX_SPEED.toDouble())
-                                            val snappedSpeed = (Math.round(unsnappedCurrentSpeed * 2.0) / 2.0).toFloat().coerceIn(MIN_SPEED, MAX_SPEED)
+                                        if (abs(diffX) > MIN_DRAG_PIXEL_DELTA) {
+                                            val diffDp = diffX / density
+                                            val nextSpeed = unsnappedCurrentSpeed +
+                                                diffDp * SPEED_GESTURE_SENSITIVITY_DP
+                                            unsnappedCurrentSpeed = nextSpeed.coerceIn(
+                                                MIN_SPEED.toDouble(),
+                                                MAX_SPEED.toDouble(),
+                                            )
+                                            val snappedSpeed = (
+                                                round(unsnappedCurrentSpeed * SPEED_SNAP_STEP_DIVISOR) /
+                                                    SPEED_SNAP_STEP_DIVISOR
+                                                ).toFloat().coerceIn(MIN_SPEED, MAX_SPEED)
                                             if (snappedSpeed != currentSnappedSpeed) {
                                                 currentSnappedSpeed = snappedSpeed
-                                                rampSpeed(snappedSpeed, updateUi = false)
-
-                                                viewModel.playerUpdate.update { PlayerUpdates.DoubleSpeed(snappedSpeed, isDragging = true) }
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                viewModel.setSpeed(snappedSpeed)
+                                                viewModel.playerUpdate.update {
+                                                    PlayerUpdates.DoubleSpeed(snappedSpeed, isDragging = true)
+                                                }
                                             }
-                                            // ANZ <--
                                             lastX = pointer.position.x
                                         }
                                     } else {
@@ -382,16 +416,14 @@ fun GestureHandler(
 
                         longPressJob?.cancel()
                         if (viewModel.isLongPressing.value) {
-                            val wasPausedOriginally = wasPaused
-                            viewModel.isLongPressing.update { false }
-                            isSpeedLongPress = false
-                            rampSpeed(originalSpeed) {
-                                if (wasPausedOriginally) viewModel.pause()
-                                viewModel.playerUpdate.update { PlayerUpdates.None }
-                            }
-                        } else if (up != null) {
-                            val secondDown = if (areControlsLocked) null else withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) {
-                                awaitFirstDown(requireUnconsumed = true)
+                            finishSpeedLongPress(animateDown = true)
+                        } else if (up != null && !isLongPressActive) {
+                            val secondDown = if (areControlsLocked) {
+                                null
+                            } else {
+                                withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) {
+                                    awaitFirstDown(requireUnconsumed = true)
+                                }
                             }
                             if (secondDown == null) {
                                 if (areControlsLocked || (!isDoubleTapSeeking && viewModel.doubleTapSeekAmount.value == 0)) {
@@ -411,16 +443,18 @@ fun GestureHandler(
                                 }
                             }
                         }
+                        completedNormally = true
                         scope.launch { interactionSource.emit(PressInteraction.Release(press)) }
-                    } catch (e: Exception) {
-                        longPressJob?.cancel()
-                        if (viewModel.isLongPressing.value) {
-                            viewModel.isLongPressing.update { false }
-                            isSpeedLongPress = false
-                            rampSpeed(originalSpeed)
+                    } finally {
+                        if (!completedNormally) {
+                            longPressJob?.cancel()
+                            if (viewModel.isLongPressing.value) {
+                                finishSpeedLongPress(animateDown = false)
+                            }
+                            scope.launch { interactionSource.emit(PressInteraction.Cancel(press)) }
                         }
-                        scope.launch { interactionSource.emit(PressInteraction.Cancel(press)) }
                     }
+                    // ANZ <--
                 }
             }
             .pointerInput(areControlsLocked, gestureVolumeBrightness, seekGesture, swapVolumeBrightness) {
@@ -428,16 +462,15 @@ fun GestureHandler(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = true)
                     val totalDuration = (duration ?: 0).toFloat()
-                    var startingPosition = (position ?: 0).toInt()
+                    var startingPosition = (viewModel.pos.value ?: 0).toInt()
                     var startingX = down.position.x
                     var startingY = down.position.y
-                    var wasPlayerAlreadyPause = false
                     var dragDirection: Int = 0
                     var initialVolumePercent = 0f
                     var originalBrightness = viewModel.currentBrightness.value
                     val brightnessGestureSens = 0.001f
                     val volumeGestureSens = 0.08f
-                    
+
                     while (true) {
                         val event = awaitPointerEvent()
                         if ((event.changes.fastAny { it.isConsumed } || viewModel.isLongPressing.value) && dragDirection == 0) break
@@ -447,7 +480,6 @@ fun GestureHandler(
                                 viewModel.hideSeekBar()
                                 viewModel.updateIsSeeking(false)
                                 viewModel.seekTo(viewModel.seekPosition.value.coerceIn(0f, totalDuration).toInt(), preciseSeeking)
-                                if (!wasPlayerAlreadyPause) viewModel.unpause()
                             }
                             break
                         }
@@ -458,7 +490,6 @@ fun GestureHandler(
                                 viewModel.hideSeekBar()
                                 viewModel.updateIsSeeking(false)
                                 viewModel.seekTo(viewModel.seekPosition.value.coerceIn(0f, totalDuration).toInt(), preciseSeeking)
-                                if (!wasPlayerAlreadyPause) viewModel.unpause()
                             }
                             break
                         }
@@ -468,25 +499,32 @@ fun GestureHandler(
                             if (diffX > viewConfiguration.touchSlop * 1.5f || diffY > viewConfiguration.touchSlop * 1.5f) {
                                 if (diffX > diffY && seekGesture) {
                                     dragDirection = 1
-                                    startingPosition = (position ?: 0).toInt()
+                                    startingPosition = (viewModel.pos.value ?: 0).toInt()
                                     startingX = pointer.position.x
-                                    wasPlayerAlreadyPause = viewModel.paused.value == true
-                                    viewModel.pause()
+                                    // ANZ -->
+                                    viewModel.updateSeekPos(startingPosition.toFloat())
                                     viewModel.updateIsSeeking(true)
+                                    // ANZ <--
                                 } else if (diffY > diffX && gestureVolumeBrightness) {
                                     dragDirection = 2
                                     startingY = pointer.position.y
-                                    initialVolumePercent = if (viewModel.currentMPVVolume.value > 100) viewModel.currentMPVVolume.value.toFloat()
-                                    else viewModel.currentVolume.value.toFloat() / viewModel.maxVolume * 100f
+                                    initialVolumePercent = if (viewModel.currentMPVVolume.value > 100) {
+                                        viewModel.currentMPVVolume.value.toFloat()
+                                    } else {
+                                        viewModel.currentVolume.value.toFloat() / viewModel.maxVolume * 100f
+                                    }
                                     originalBrightness = viewModel.currentBrightness.value
-                                } else break
+                                } else {
+                                    break
+                                }
                             }
                         } else if (dragDirection == 1) {
                             calculateNewHorizontalGestureValue(startingPosition.toFloat(), startingX, pointer.position.x, 0.15f).let {
                                 val targetPos = it.coerceIn(0f, totalDuration)
                                 viewModel.gestureSeekAmount.update { _ -> Pair(startingPosition, (targetPos - startingPosition).toInt()) }
+                                // ANZ -->
                                 viewModel.updateSeekPos(targetPos)
-                                viewModel.scrubSeekTo(targetPos.toInt(), false)
+                                // ANZ <--
                             }
                             if (showSeekbar) viewModel.showSeekBar()
                             pointer.consume()
@@ -512,7 +550,7 @@ fun GestureHandler(
                         }
                     }
                 }
-            }
+            },
     ) {}
 }
 

@@ -1,9 +1,10 @@
 package tachiyomi.data.anime
 
-import tachiyomi.domain.anime.model.SeasonAnime
 import eu.kanade.tachiyomi.animesource.model.FetchType
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
+import kotlinx.serialization.json.JsonObject
 import tachiyomi.domain.anime.model.Anime
+import tachiyomi.domain.anime.model.SeasonAnime
 import tachiyomi.domain.library.model.LibraryAnime
 
 object AnimeMapper {
@@ -41,6 +42,9 @@ object AnimeMapper {
         backgroundUrl: String?,
         backgroundLastModified: Long,
         castMembers: String?,
+        // ANZ -->
+        memo: JsonObject,
+        // ANZ <--
     ): Anime = Anime(
         id = id,
         source = source,
@@ -73,6 +77,9 @@ object AnimeMapper {
         backgroundUrl = backgroundUrl,
         backgroundLastModified = backgroundLastModified,
         cast = castMembers?.let(tachiyomi.data.CreditListColumnAdapter::decode),
+        // ANZ -->
+        memo = memo,
+        // ANZ <--
     )
 
     fun mapLibraryAnime(
@@ -109,6 +116,9 @@ object AnimeMapper {
         backgroundUrl: String?,
         backgroundLastModified: Long,
         castMembers: String?,
+        // ANZ -->
+        memo: JsonObject,
+        // ANZ <--
         totalCount: Long,
         seenCount: Double,
         latestUpload: Long,
@@ -116,7 +126,9 @@ object AnimeMapper {
         lastSeen: Long,
         bookmarkCount: Double,
         fillermarkCount: Double,
-        category: Long,
+        // ANZ -->
+        categories: String,
+        // ANZ <--
     ): LibraryAnime {
         val anime = mapAnime(
             id,
@@ -152,10 +164,20 @@ object AnimeMapper {
             backgroundUrl,
             backgroundLastModified,
             castMembers,
+            // ANZ -->
+            memo,
+            // ANZ <--
         )
+        // ANZ -->
+        val categoryIds = if (categories.isBlank()) {
+            listOf(0L)
+        } else {
+            categories.split(',').mapNotNull { it.trim().toLongOrNull() }.ifEmpty { listOf(0L) }
+        }
         return LibraryAnime(
             anime = anime,
-            category = category,
+            category = categoryIds.first(),
+            categories = categoryIds,
             totalEpisodes = totalCount,
             seenCount = seenCount.toLong(),
             latestUpload = latestUpload,
@@ -164,6 +186,7 @@ object AnimeMapper {
             bookmarkCount = bookmarkCount.toLong(),
             fillermarkCount = fillermarkCount.toLong(),
         )
+        // ANZ <--
     }
 
     fun mapSeasonAnime(
@@ -200,6 +223,9 @@ object AnimeMapper {
         backgroundUrl: String?,
         backgroundLastModified: Long,
         castMembers: String?,
+        // ANZ -->
+        memo: JsonObject,
+        // ANZ <--
         totalCount: Long,
         seenCount: Double,
         latestUpload: Long,
@@ -242,6 +268,9 @@ object AnimeMapper {
             backgroundUrl,
             backgroundLastModified,
             castMembers,
+            // ANZ -->
+            memo,
+            // ANZ <--
         ),
         totalCount = totalCount,
         seenCount = seenCount.toLong(),
@@ -264,6 +293,9 @@ fun Anime.toSAnime(): eu.kanade.tachiyomi.source.model.SAnime = eu.kanade.tachiy
     it.thumbnail_url = thumbnailUrl
     it.background_url = backgroundUrl
     it.initialized = initialized
+    // ANZ -->
+    it.memo = memo
+    // ANZ <--
 }
 
 fun eu.kanade.tachiyomi.source.model.SAnime.toDomainAnime(sourceId: Long): Anime {
@@ -281,5 +313,8 @@ fun eu.kanade.tachiyomi.source.model.SAnime.toDomainAnime(sourceId: Long): Anime
         source = sourceId,
         fetchType = fetch_type,
         seasonNumber = season_number,
+        // ANZ -->
+        memo = memo,
+        // ANZ <--
     )
 }

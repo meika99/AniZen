@@ -17,17 +17,16 @@
 
 package eu.kanade.tachiyomi.ui.player.controls.components.panels
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AlignVerticalCenter
-import androidx.compose.material.icons.filled.EditOff
-import androidx.compose.material.icons.filled.FormatSize
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,25 +36,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import eu.kanade.presentation.player.components.ExpandableCard
 import eu.kanade.presentation.player.components.SliderItem
-import eu.kanade.presentation.player.components.SwitchPreference
 import eu.kanade.tachiyomi.ui.player.PlayerActivity
 import eu.kanade.tachiyomi.ui.player.controls.CARDS_MAX_WIDTH
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.toFixed
 import eu.kanade.tachiyomi.ui.player.controls.panelCardsColors
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.material.icons.filled.BorderStyle
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.ui.Alignment
 import eu.kanade.tachiyomi.ui.player.settings.SubtitleAssOverride
 import eu.kanade.tachiyomi.ui.player.settings.SubtitlePreferences
 import `is`.xyz.mpv.MPV
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.AlignVerticalCenter
+import mihon.icons.materialsymbols.rounded.BorderStyle
+import mihon.icons.materialsymbols.rounded.Check
+import mihon.icons.materialsymbols.rounded.EditOff
+import mihon.icons.materialsymbols.rounded.FormatSize
+import mihon.icons.materialsymbols.rounded.Tune
 import tachiyomi.core.common.preference.deleteAndGet
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.padding
@@ -75,7 +74,7 @@ fun SubtitlesMiscellaneousCard(
         isExpanded,
         title = {
             Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.medium)) {
-                Icon(Icons.Default.Tune, null)
+                Icon(MaterialSymbols.Rounded.Tune, null)
                 Text(stringResource(MR.strings.player_sheets_sub_misc_title))
             }
         },
@@ -107,7 +106,7 @@ fun SubtitlesMiscellaneousCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.large),
                 ) {
-                    Icon(Icons.Default.BorderStyle, null)
+                    Icon(MaterialSymbols.Rounded.BorderStyle, null)
                     Column {
                         Text(
                             text = stringResource(MR.strings.player_sheets_sub_override_ass),
@@ -132,7 +131,7 @@ fun SubtitlesMiscellaneousCard(
                             trailingIcon = {
                                 if (overrideAssSubs == it) {
                                     Icon(
-                                        imageVector = Icons.Default.Check,
+                                        imageVector = MaterialSymbols.Rounded.Check,
                                         contentDescription = null,
                                     )
                                 }
@@ -159,7 +158,7 @@ fun SubtitlesMiscellaneousCard(
                 max = 5f,
                 icon = {
                     Icon(
-                        Icons.Default.FormatSize,
+                        MaterialSymbols.Rounded.FormatSize,
                         null,
                     )
                 },
@@ -176,7 +175,7 @@ fun SubtitlesMiscellaneousCard(
                 max = 150,
                 icon = {
                     Icon(
-                        Icons.Default.AlignVerticalCenter,
+                        MaterialSymbols.Rounded.AlignVerticalCenter,
                         null,
                     )
                 },
@@ -204,7 +203,7 @@ fun SubtitlesMiscellaneousCard(
                     },
                 ) {
                     Row {
-                        Icon(Icons.Default.EditOff, null)
+                        Icon(MaterialSymbols.Rounded.EditOff, null)
                         Text(stringResource(MR.strings.action_reset))
                     }
                 }

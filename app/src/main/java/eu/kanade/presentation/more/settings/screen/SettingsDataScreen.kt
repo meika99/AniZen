@@ -1,30 +1,33 @@
 package eu.kanade.presentation.more.settings.screen
 
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.ManagedActivityResultLauncher
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.HelpOutline
-import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MultiChoiceSegmentedButtonRow
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
@@ -36,7 +39,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import com.hippo.unifile.UniFile
@@ -60,6 +68,7 @@ import eu.kanade.tachiyomi.data.sync.service.GoogleDriveService
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveSyncService
 import eu.kanade.tachiyomi.ui.storage.StorageScreen
 import eu.kanade.tachiyomi.util.system.DeviceUtil
+import eu.kanade.tachiyomi.util.system.isTv
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
@@ -67,6 +76,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import logcat.LogPriority
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.automirroredrounded.Help
+import mihon.icons.materialsymbols.rounded.Storage
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.storage.displayablePath
 import tachiyomi.core.common.util.lang.launchNonCancellable
@@ -74,6 +86,9 @@ import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.backup.service.BackupPreferences
 import tachiyomi.domain.library.service.LibraryPreferences
+import tachiyomi.domain.storage.service.StorageManager
+import tachiyomi.domain.storage.service.StorageManager.Companion.allowAccessStorage
+import tachiyomi.domain.storage.service.StorageManager.Companion.directoryAccessible
 import tachiyomi.domain.storage.service.StoragePreferences
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.ank.AMR
@@ -98,7 +113,7 @@ object SettingsDataScreen : SearchableSettings {
         val uriHandler = LocalUriHandler.current
         IconButton(onClick = { uriHandler.openUri(HELP_URL) }) {
             Icon(
-                imageVector = Icons.AutoMirrored.Outlined.HelpOutline,
+                imageVector = MaterialSymbols.AutoMirroredRounded.Help,
                 contentDescription = stringResource(MR.strings.tracking_guide),
             )
         }
@@ -148,6 +163,9 @@ object SettingsDataScreen : SearchableSettings {
                 }
 
                 UniFile.fromUri(context, uri)?.let {
+                    // ANZ -->
+                    storageDirPref.set("") // Trigger recompose
+                    // ANZ <--
                     storageDirPref.set(it.uri.toString())
                 }
             }
@@ -161,7 +179,20 @@ object SettingsDataScreen : SearchableSettings {
         val context = LocalContext.current
         val storageDir by storageDirPref.collectAsState()
 
-        if (!storageDirPref.isSet()) {
+        // ANZ -->
+        var locationValid by remember(storageDir) {
+            mutableStateOf(directoryAccessible(context, storageDir))
+        }
+
+        LaunchedEffect(storageDir) {
+            storageDirPref.changes()
+                .collectLatest {
+                    locationValid = directoryAccessible(context, storageDir)
+                }
+        }
+
+        if (!locationValid) {
+            // ANZ <--
             return stringResource(MR.strings.no_location_set)
         }
 
@@ -177,20 +208,28 @@ object SettingsDataScreen : SearchableSettings {
     ): Preference.PreferenceItem.TextPreference {
         val context = LocalContext.current
         val pickStorageLocation = storageLocationPicker(storagePreferences.baseStorageDirectory())
+        // ANZ -->
+        val storagePref = storagePreferences.baseStorageDirectory()
+        // ANZ <--
 
         return Preference.PreferenceItem.TextPreference(
             title = stringResource(MR.strings.pref_storage_location),
-            subtitle = storageLocationText(storagePreferences.baseStorageDirectory()),
+            subtitle = storageLocationText(/* ANZ --> */storagePref/* ANZ <-- */),
             onClick = {
                 try {
-                    pickStorageLocation.launch(null)
-                } catch (e: ActivityNotFoundException) {
+                    // ANZ -->
+                    allowAccessStorage(context, storagePref) {
+                        // ANZ <--
+                        pickStorageLocation.launch(null)
+                    }
+                } catch (_: Exception) {
                     context.toast(MR.strings.file_picker_error)
                 }
             },
         )
     }
 
+    @Suppress("MagicNumber")
     @Composable
     private fun getBackupAndRestoreGroup(backupPreferences: BackupPreferences): Preference.PreferenceGroup {
         val context = LocalContext.current
@@ -213,6 +252,114 @@ object SettingsDataScreen : SearchableSettings {
 
             navigator.push(RestoreBackupScreen(it.toString()))
         }
+
+        // ANZ -->
+        val openDocumentBackup = rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenDocument(),
+        ) {
+            if (it == null) {
+                context.toast(MR.strings.file_null_uri_error)
+                return@rememberLauncherForActivityResult
+            }
+
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    it,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            } catch (_: SecurityException) {
+                // Non-persistable URIs from third-party file managers still allow immediate restore reads.
+            }
+
+            navigator.push(RestoreBackupScreen(it.toString()))
+        }
+
+        var showBackupPickerDialog by remember { mutableStateOf(false) }
+
+        if (showBackupPickerDialog) {
+            val storageManager = remember { Injekt.get<StorageManager>() }
+            val lifecycleOwner = LocalLifecycleOwner.current
+            var refreshTrigger by remember { mutableIntStateOf(0) }
+            var hasStoragePermission by remember {
+                mutableStateOf(StorageManager.hasManageExternalStoragePermission(context))
+            }
+
+            DisposableEffect(lifecycleOwner) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        hasStoragePermission = StorageManager.hasManageExternalStoragePermission(context)
+                        refreshTrigger++
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+
+            val backupFiles = remember(refreshTrigger) {
+                StorageManager.findBackupFiles(context, storageManager)
+            }
+
+            AlertDialog(
+                onDismissRequest = { showBackupPickerDialog = false },
+                title = { Text(stringResource(MR.strings.file_select_backup)) },
+                text = {
+                    if (backupFiles.isEmpty()) {
+                        Text(stringResource(AMR.strings.backup_picker_empty))
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 320.dp),
+                        ) {
+                            items(backupFiles, key = { it.uri.toString() }) { file ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            showBackupPickerDialog = false
+                                            navigator.push(RestoreBackupScreen(file.uri.toString()))
+                                        }
+                                        .padding(vertical = 10.dp, horizontal = 4.dp),
+                                ) {
+                                    Text(
+                                        text = file.name.orEmpty(),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = file.displayablePath,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    if (!hasStoragePermission) {
+                        TextButton(
+                            onClick = {
+                                if (!StorageManager.requestManageExternalStoragePermission(context)) {
+                                    context.toast(MR.strings.file_picker_error)
+                                }
+                            },
+                        ) {
+                            Text(stringResource(AMR.strings.backup_picker_grant_storage))
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showBackupPickerDialog = false }) {
+                        Text(stringResource(MR.strings.action_cancel))
+                    }
+                },
+            )
+        }
+        // ANZ <--
 
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.label_backup),
@@ -246,8 +393,28 @@ object SettingsDataScreen : SearchableSettings {
                                                 context.toast(MR.strings.restore_miui_warning)
                                             }
 
-                                            // no need to catch because it's wrapped with a chooser
-                                            chooseBackup.launch("*/*")
+                                            // ANZ -->
+                                            val openDocIntent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+                                                .setType("*/*")
+                                            val getContentIntent = Intent(Intent.ACTION_GET_CONTENT)
+                                                .addCategory(Intent.CATEGORY_OPENABLE)
+                                                .setType("*/*")
+                                            try {
+                                                when {
+                                                    StorageManager.isFilePickerAvailable(context, openDocIntent) -> {
+                                                        openDocumentBackup.launch(arrayOf("*/*"))
+                                                    }
+                                                    !context.isTv() && StorageManager.isFilePickerAvailable(context, getContentIntent) -> {
+                                                        chooseBackup.launch("*/*")
+                                                    }
+                                                    else -> {
+                                                        showBackupPickerDialog = true
+                                                    }
+                                                }
+                                            } catch (_: Exception) {
+                                                showBackupPickerDialog = true
+                                            }
+                                            // ANZ <--
                                         } else {
                                             context.toast(MR.strings.restore_in_progress)
                                         }
@@ -294,6 +461,12 @@ object SettingsDataScreen : SearchableSettings {
                     stringResource(MR.strings.backup_info) + "\n\n" +
                         stringResource(MR.strings.last_auto_backup_info, relativeTimeSpanString(lastAutoBackup)),
                 ),
+                // ANZ -->
+                Preference.PreferenceItem.SwitchPreference(
+                    pref = backupPreferences.showRestoringProgressBanner(),
+                    title = stringResource(tachiyomi.i18n.kmk.KMR.strings.pref_show_restoring_progress_banner),
+                ),
+                // ANZ <--
             ),
         )
     }
@@ -346,7 +519,7 @@ object SettingsDataScreen : SearchableSettings {
 
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(MR.strings.label_storage),
-                    icon = Icons.Outlined.Storage,
+                    icon = MaterialSymbols.Rounded.Storage,
                     onClick = {
                         if (navigator.lastItem.key != StorageScreen.key) {
                             navigator.push(StorageScreen)

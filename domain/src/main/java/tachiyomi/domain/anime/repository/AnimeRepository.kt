@@ -1,9 +1,9 @@
 package tachiyomi.domain.anime.repository
 
-import tachiyomi.domain.anime.model.SeasonAnime
 import kotlinx.coroutines.flow.Flow
 import tachiyomi.domain.anime.model.Anime
 import tachiyomi.domain.anime.model.AnimeUpdate
+import tachiyomi.domain.anime.model.SeasonAnime
 import tachiyomi.domain.library.model.LibraryAnime
 
 interface AnimeRepository {
@@ -17,6 +17,10 @@ interface AnimeRepository {
     fun getAnimeByUrlAndSourceIdAsFlow(url: String, sourceId: Long): Flow<Anime?>
 
     suspend fun getFavorites(): List<Anime>
+
+    // ANZ -->
+    suspend fun getFavoriteIds(): List<Long>
+    // ANZ <--
 
     suspend fun getSeenAnimeNotInLibrary(): List<Anime>
 

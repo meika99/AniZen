@@ -15,12 +15,6 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Favorite
-import androidx.compose.material.icons.outlined.FilterList
-import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -38,6 +32,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -47,21 +48,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalFocusManager
-import eu.kanade.domain.connections.service.ConnectionsPreferences
-import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
-import eu.kanade.tachiyomi.data.connections.discord.DiscordScreen
-import uy.kohesive.injekt.injectLazy
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
@@ -71,6 +60,7 @@ import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.core.util.ifSourcesLoaded
+import eu.kanade.domain.connections.service.ConnectionsPreferences
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.anime.DuplicateAnimeDialog
 import eu.kanade.presentation.browse.BrowseSourceContent
@@ -79,6 +69,8 @@ import eu.kanade.presentation.browse.components.RemoveAnimeDialog
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.util.AssistContentScreen
 import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
+import eu.kanade.tachiyomi.data.connections.discord.DiscordScreen
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.anime.AnimeScreen
@@ -93,8 +85,14 @@ import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.Delete
+import mihon.icons.materialsymbols.rounded.Favorite
+import mihon.icons.materialsymbols.rounded.FilterList
+import mihon.icons.materialsymbols.rounded.Verified
 import tachiyomi.core.common.Constants
 import tachiyomi.domain.anime.model.Anime
 import tachiyomi.domain.source.model.StubSource
@@ -102,15 +100,19 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
-import tachiyomi.presentation.core.util.tvFocusHighlight
 import tachiyomi.presentation.core.screens.LoadingScreen
-import tachiyomi.presentation.core.util.collectAsState as collectAsStatePref
+import tachiyomi.presentation.core.util.tvFocusHighlight
 import tachiyomi.source.localanime.LocalAnimeSource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import uy.kohesive.injekt.injectLazy
+import mihon.icons.materialsymbols.roundedfilled.Favorite as RoundedFilledFavorite
+import tachiyomi.presentation.core.util.collectAsState as collectAsStatePref
 
 data class BrowseSourceScreen(
-    private val sourceId: Long,
+    // ANZ -->
+    val sourceId: Long,
+    // ANZ <--
     private val listingQuery: String? = null,
     private val savedSearchId: Long? = null,
 ) : Screen(), AssistContentScreen {
@@ -170,20 +172,23 @@ data class BrowseSourceScreen(
             val source = screenModel.source as? HttpSource ?: return@f
             navigator.push(
                 WebViewScreen(
-                    url = source.baseUrl,
+                    // ANZ -->
+                    url = source.getHomeUrl(),
+                    // ANZ <--
                     initialTitle = source.name,
                     sourceId = source.id,
                 ),
             )
         }
 
-        val pagingFlow by screenModel.animePagerFlowFlow.collectAsState()
-        val animeList = pagingFlow.collectAsLazyPagingItems()
-
+        // ANZ -->
         if (screenModel.source is StubSource) {
+            val emptyList = remember {
+                emptyFlow<androidx.paging.PagingData<kotlinx.coroutines.flow.StateFlow<Anime>>>()
+            }.collectAsLazyPagingItems()
             eu.kanade.presentation.browse.BrowseSourceScreen(
                 source = screenModel.source,
-                animeList = animeList,
+                animeList = emptyList,
                 columns = screenModel.getColumnsPreference(LocalConfiguration.current.orientation),
                 displayMode = screenModel.displayMode,
                 snackbarHostState = snackbarHostState,
@@ -197,9 +202,14 @@ data class BrowseSourceScreen(
                 selection = persistentListOf(),
                 favoriteIds = persistentSetOf(),
                 entries = screenModel.getColumnsPreferenceForCurrentOrientation(LocalConfiguration.current.orientation),
+                onNavigateUp = navigateUp,
             )
             return
         }
+
+        val pagingFlow by screenModel.animePagerFlowFlow.collectAsState()
+        val animeList = pagingFlow.collectAsLazyPagingItems()
+        // ANZ <--
 
         val entries = screenModel.getColumnsPreferenceForCurrentOrientation(LocalConfiguration.current.orientation)
         val hazeEnabled by uiPreferences.hazeEnabled().collectAsStatePref()
@@ -235,6 +245,9 @@ data class BrowseSourceScreen(
                         onInvertSelection = {
                             screenModel.invertSelection(animeList.itemSnapshotList.items.filterNotNull().map { it.value })
                         },
+                        // ANZ -->
+                        onToggleIncognito = screenModel::toggleIncognito,
+                        // ANZ <--
                     )
 
                     val chipFocusModifier = Modifier
@@ -272,11 +285,13 @@ data class BrowseSourceScreen(
                             modifier = if (isPopularSelected) chipFocusModifier.focusRequester(selectedChipFocusRequester) else chipFocusModifier,
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Outlined.Favorite,
+                                    // ANZ -->
+                                    imageVector = MaterialSymbols.RoundedFilled.RoundedFilledFavorite,
+                                    // ANZ <--
                                     contentDescription = null,
                                     modifier = Modifier
                                         .size(FilterChipDefaults.IconSize),
-                                 )
+                                )
                             },
                             label = {
                                 Text(text = stringResource(MR.strings.popular))
@@ -295,7 +310,9 @@ data class BrowseSourceScreen(
                                 modifier = if (isLatestSelected) chipFocusModifier.focusRequester(selectedChipFocusRequester) else chipFocusModifier,
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Outlined.NewReleases,
+                                        // ANZ -->
+                                        imageVector = MaterialSymbols.Rounded.Verified,
+                                        // ANZ <--
                                         contentDescription = null,
                                         modifier = Modifier
                                             .size(FilterChipDefaults.IconSize),
@@ -314,7 +331,7 @@ data class BrowseSourceScreen(
                                 modifier = if (isFilterSelected) chipFocusModifier.focusRequester(selectedChipFocusRequester) else chipFocusModifier,
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Outlined.FilterList,
+                                        imageVector = MaterialSymbols.Rounded.FilterList,
                                         contentDescription = null,
                                         modifier = Modifier
                                             .size(FilterChipDefaults.IconSize),
@@ -370,7 +387,7 @@ data class BrowseSourceScreen(
                             horizontalArrangement = Arrangement.SpaceEvenly,
                         ) {
                             TextButton(
-                                onClick = { 
+                                onClick = {
                                     if (allFavorite) {
                                         screenModel.removeSelectionFromLibrary()
                                     } else {
@@ -380,16 +397,16 @@ data class BrowseSourceScreen(
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Icon(
-                                        imageVector = if (allFavorite) Icons.Outlined.Delete else Icons.Outlined.Favorite,
+                                        imageVector = if (allFavorite) MaterialSymbols.Rounded.Delete else MaterialSymbols.Rounded.Favorite,
                                         contentDescription = null,
-                                        tint = if (allFavorite) MaterialTheme.colorScheme.error else LocalContentColor.current
+                                        tint = if (allFavorite) MaterialTheme.colorScheme.error else LocalContentColor.current,
                                     )
                                     Text(
                                         text = stringResource(
-                                            if (allFavorite) MR.strings.action_remove else MR.strings.add_to_library
+                                            if (allFavorite) MR.strings.action_remove else MR.strings.add_to_library,
                                         ),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (allFavorite) MaterialTheme.colorScheme.error else LocalContentColor.current
+                                        color = if (allFavorite) MaterialTheme.colorScheme.error else LocalContentColor.current,
                                     )
                                 }
                             }
@@ -402,7 +419,7 @@ data class BrowseSourceScreen(
         ) { paddingValues ->
             var isPoking by remember { mutableStateOf(false) }
             val isSelectAllMode = state.isSelectAllMode
-            
+
             // Reactive Selection Engine: Observes load state to expand selection in 'Select All' mode.
             // It selects items in batches of 60 and uses 'safe boundary access' to trigger Paging 3 fetches.
             LaunchedEffect(isSelectAllMode) {
@@ -411,40 +428,40 @@ data class BrowseSourceScreen(
                     return@LaunchedEffect
                 }
 
-                snapshotFlow { 
+                snapshotFlow {
                     if (!state.isSelectAllMode) return@snapshotFlow null
                     val target = state.targetCount
                     val current = state.selection.size
                     val total = animeList.itemCount
                     Triple(target, current, total)
                 }
-                .collectLatest { data ->
-                    val (target, current, total) = data ?: return@collectLatest
-                    // Expand selection to available items, capped at the current targetCount.
-                    val snapshot = animeList.itemSnapshotList
-                    val loadedItems = snapshot.items.filterNotNull()
-                    
-                    if (loadedItems.size > current) {
-                        val nextBatch = loadedItems.take(target).map { it.value }
-                        if (nextBatch.size > current) {
-                            screenModel.updateSelection(nextBatch)
-                        }
-                    }
+                    .collectLatest { data ->
+                        val (target, current, total) = data ?: return@collectLatest
+                        // Expand selection to available items, capped at the current targetCount.
+                        val snapshot = animeList.itemSnapshotList
+                        val loadedItems = snapshot.items.filterNotNull()
 
-                    // TRIGGER THE NEXT PAGE (The Safe Poke) only if we haven't reached the manual targetCount
-                    // AND we are not already poking.
-                    if (current < target && total > 0 && total < target && !isPoking) {
-                        val appendState = animeList.loadState.append
-                        if (appendState is androidx.paging.LoadState.NotLoading && !appendState.endOfPaginationReached) {
-                            isPoking = true
-                            try {
-                                animeList[total - 1]
-                            } catch (e: Exception) {}
+                        if (loadedItems.size > current) {
+                            val nextBatch = loadedItems.take(target).map { it.value }
+                            if (nextBatch.size > current) {
+                                screenModel.updateSelection(nextBatch)
+                            }
+                        }
+
+                        // TRIGGER THE NEXT PAGE (The Safe Poke) only if we haven't reached the manual targetCount
+                        // AND we are not already poking.
+                        if (current < target && total > 0 && total < target && !isPoking) {
+                            val appendState = animeList.loadState.append
+                            if (appendState is androidx.paging.LoadState.NotLoading && !appendState.endOfPaginationReached) {
+                                isPoking = true
+                                try {
+                                    animeList[total - 1]
+                                } catch (e: Exception) {}
+                            }
                         }
                     }
-                }
             }
-            
+
             // Reset poking state when loading completes or state changes
             LaunchedEffect(animeList.loadState.append) {
                 if (animeList.loadState.append is androidx.paging.LoadState.NotLoading) {

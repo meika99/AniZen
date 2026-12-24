@@ -57,6 +57,10 @@ import androidx.compose.ui.window.DialogProperties
 import eu.kanade.presentation.anime.components.AnimeCover
 import eu.kanade.presentation.util.formatEpisodeNumber
 import eu.kanade.tachiyomi.data.database.models.Episode
+import eu.kanade.tachiyomi.util.lang.toRelativeString
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.Bookmark
+import mihon.icons.materialsymbols.roundedfilled.Bookmark
 import tachiyomi.domain.anime.model.Anime
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -188,7 +192,7 @@ private fun EpisodeCard(
     onEpisodeClicked: (Long?) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    var isBookmarked by remember(episode.id) { mutableStateOf(episode.bookmark) }
+    var isBookmarked by remember(episode.id, episode.bookmark) { mutableStateOf(episode.bookmark) }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(

@@ -58,9 +58,14 @@ fun Anime.copyFrom(other: SAnime): Anime {
         // SY <--
         updateStrategy = other.update_strategy,
         initialized = other.initialized && initialized,
+        // ANZ -->
+        memo = other.memo,
+        // ANZ <--
     )
 }
 
+// ANZ -->
 fun Anime.hasCustomCover(coverCache: CoverCache = Injekt.get()): Boolean {
-    return coverCache.getCustomCoverFile(id).exists()
+    return coverCache.hasCustomCover(id)
 }
+// ANZ <--

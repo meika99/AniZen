@@ -14,8 +14,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +27,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -47,6 +47,13 @@ import eu.kanade.tachiyomi.util.system.isReleaseBuildType
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.map
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.automirroredrounded.Label
+import mihon.icons.materialsymbols.rounded.AvTimer
+import mihon.icons.materialsymbols.rounded.Refresh
+import mihon.icons.materialsymbols.rounded.Sync
+import mihon.icons.materialsymbols.roundedfilled.Explore
+import mihon.icons.materialsymbols.roundedfilled.Layers
 import tachiyomi.core.common.preference.TriState
 import tachiyomi.core.common.preference.toggle
 import tachiyomi.domain.category.model.Category
@@ -214,7 +221,7 @@ private fun ColumnScope.FilterPage(
         }
         else -> {
             HeadingItem(MR.strings.action_filter_tracked)
-            trackers.map { service ->
+            trackers.fastForEach { service ->
                 val filterTracker by screenModel.libraryPreferences.filterTracking(service.id.toInt()).collectAsState()
                 TriStateItem(
                     label = service.name,
@@ -283,17 +290,17 @@ private fun ColumnScope.SortPage(
         )
     }
 
-    options.map { (titleRes, mode) ->
+    options.fastForEach { (titleRes, mode) ->
         if (mode == LibrarySort.Type.Random) {
             BaseSortItem(
                 label = stringResource(titleRes),
-                icon = Icons.Default.Refresh
+                icon = MaterialSymbols.Rounded.Refresh
                     .takeIf { sortingMode == LibrarySort.Type.Random },
                 onClick = {
                     screenModel.setSort(category, mode, LibrarySort.Direction.Ascending)
                 },
             )
-            return@map
+            return@fastForEach
         }
         SortItem(
             label = stringResource(titleRes),
@@ -334,7 +341,7 @@ private fun ColumnScope.DisplayPage(
 ) {
     val displayMode by screenModel.libraryPreferences.displayMode().collectAsState()
     SettingsChipRow(MR.strings.action_display_mode) {
-        displayModes.map { (titleRes, mode) ->
+        displayModes.fastForEach { (titleRes, mode) ->
             FilterChip(
                 selected = displayMode == mode,
                 onClick = { screenModel.setDisplayMode(mode) },
@@ -351,7 +358,7 @@ private fun ColumnScope.DisplayPage(
     val panoramaMode by uiPreferences.libraryPanoramaMode().collectAsState()
 
     SettingsChipRow(KMR.strings.pref_panorama_cover) {
-        PanoramaMode.entries.map { mode ->
+        PanoramaMode.entries.fastForEach { mode ->
             FilterChip(
                 selected = panoramaMode == mode,
                 onClick = { uiPreferences.libraryPanoramaMode().set(mode) },
@@ -361,7 +368,7 @@ private fun ColumnScope.DisplayPage(
     }
 
     val configuration = LocalConfiguration.current
-    val columnPreference = remember {
+    val columnPreference = remember(configuration.orientation) {
         if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
             screenModel.libraryPreferences.landscapeColumns()
         } else {
@@ -398,11 +405,12 @@ private fun ColumnScope.DisplayPage(
         label = stringResource(MR.strings.action_display_download_badge_anime),
         pref = screenModel.libraryPreferences.downloadBadge(),
     )
-    // ANZ: ported from upstream; the library renderer does not show this badge yet.
+    // ANZ -->
     CheckboxItem(
         label = stringResource(AMR.strings.action_display_unseen_badge),
         pref = screenModel.libraryPreferences.unreadBadge(),
     )
+    // ANZ <--
     CheckboxItem(
         label = stringResource(MR.strings.action_display_local_badge),
         pref = screenModel.libraryPreferences.localBadge(),
@@ -452,19 +460,31 @@ data class GroupMode(
     // ANZ: AniZen's LibraryGroup.groupTypeStringRes returns an android R.string id, not a
     // moko StringResource as in upstream.
     val nameRes: Int,
-    val drawableRes: Int,
+    // ANZ -->
+    val imageVector: ImageVector? = null,
+    val drawableRes: Int? = null,
+    // ANZ <--
 )
+
+// ANZ -->
+private fun groupTypeImageVector(type: Int): ImageVector? {
+    return when (type) {
+        LibraryGroup.BY_STATUS -> MaterialSymbols.Rounded.AvTimer
+        LibraryGroup.BY_TRACK_STATUS -> MaterialSymbols.Rounded.Sync
+        LibraryGroup.BY_SOURCE -> MaterialSymbols.RoundedFilled.Explore
+        LibraryGroup.BY_TAG -> null
+        LibraryGroup.UNGROUPED -> MaterialSymbols.RoundedFilled.Layers
+        else -> MaterialSymbols.AutoMirroredRounded.Label
+    }
+}
 
 private fun groupTypeDrawableRes(type: Int): Int {
     return when (type) {
-        LibraryGroup.BY_STATUS -> R.drawable.ic_progress_clock_24dp
-        LibraryGroup.BY_TRACK_STATUS -> R.drawable.ic_sync_24dp
-        LibraryGroup.BY_SOURCE -> R.drawable.ic_browse_filled_24dp
         LibraryGroup.BY_TAG -> R.drawable.ic_tag_24dp
-        LibraryGroup.UNGROUPED -> R.drawable.ic_ungroup_24dp
         else -> R.drawable.ic_label_24dp
     }
 }
+// ANZ <--
 
 @Suppress("UnusedReceiverParameter")
 @Composable
@@ -486,18 +506,27 @@ private fun ColumnScope.GroupPage(
                 add(LibraryGroup.UNGROUPED)
             }
         }.map {
+            // ANZ -->
             GroupMode(
                 it,
                 LibraryGroup.groupTypeStringRes(it),
-                groupTypeDrawableRes(it),
+                imageVector = groupTypeImageVector(it),
+                drawableRes = groupTypeDrawableRes(it),
             )
+            // ANZ <--
         }.toImmutableList()
     }
 
     groups.fastForEach {
+        // ANZ -->
+        val iconPainter = it.imageVector?.let { vector -> rememberVectorPainter(vector) }
+            ?: painterResource(it.drawableRes ?: R.drawable.ic_label_24dp)
+        // ANZ <--
         IconItem(
             label = stringResource(it.nameRes),
-            icon = painterResource(it.drawableRes),
+            // ANZ -->
+            icon = iconPainter,
+            // ANZ <--
             selected = it.int == screenModel.grouping,
             onClick = {
                 screenModel.setGrouping(it.int)

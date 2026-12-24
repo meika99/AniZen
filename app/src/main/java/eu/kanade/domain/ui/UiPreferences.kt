@@ -1,13 +1,14 @@
 package eu.kanade.domain.ui
 
+import com.materialkolor.PaletteStyle
 import eu.kanade.domain.ui.model.AppTheme
 import eu.kanade.domain.ui.model.NavBehavior
 import eu.kanade.domain.ui.model.NavConfig
 import eu.kanade.domain.ui.model.NavConfigSerializer
 import eu.kanade.domain.ui.model.NavConfigValidator
 import eu.kanade.domain.ui.model.NavItem
-import eu.kanade.domain.ui.model.NavPresets
 import eu.kanade.domain.ui.model.NavLabelVisibility
+import eu.kanade.domain.ui.model.NavPresets
 import eu.kanade.domain.ui.model.NavStyle
 import eu.kanade.domain.ui.model.PanoramaMode
 import eu.kanade.domain.ui.model.StartScreen
@@ -39,7 +40,11 @@ class UiPreferences(
         },
     )
 
-    fun colorTheme() = preferenceStore.getInt("pref_color_theme", 0)
+    // ANZ -->
+    fun colorTheme() = preferenceStore.getInt("pref_color_theme", 0xFFDF0090.toInt())
+
+    fun customThemeStyle() = preferenceStore.getEnum("pref_custom_theme_style_key", PaletteStyle.Fidelity)
+    // ANZ <--
 
     fun themeDarkAmoled() = preferenceStore.getBoolean("pref_theme_dark_amoled_key", false)
 
@@ -74,10 +79,10 @@ class UiPreferences(
     fun bottomNavBehaviors() = preferenceStore.getObject(
         "bottom_nav_behaviors_v1",
         persistentMapOf<String, NavBehavior>(),
-        { map -> 
-            map.entries.joinToString(";") { (id, b) -> 
-                "$id:${b.onLongClick.javaClass.simpleName},${b.onDoubleTap.javaClass.simpleName}" 
-            } 
+        { map ->
+            map.entries.joinToString(";") { (id, b) ->
+                "$id:${b.onLongClick.javaClass.simpleName},${b.onDoubleTap.javaClass.simpleName}"
+            }
         },
         { str ->
             val map = mutableMapOf<String, NavBehavior>()
@@ -89,13 +94,13 @@ class UiPreferences(
                     if (actions.size == 2) {
                         map[tabId] = NavBehavior(
                             onLongClick = NavConfigSerializer.parseAction(actions[0]),
-                            onDoubleTap = NavConfigSerializer.parseAction(actions[1])
+                            onDoubleTap = NavConfigSerializer.parseAction(actions[1]),
                         )
                     }
                 }
             }
             map.toImmutableMap()
-        }
+        },
     )
 
     fun bottomNavConfigVersion() = preferenceStore.getInt("bottom_nav_config_version", 0)
@@ -104,7 +109,9 @@ class UiPreferences(
 
     fun hideBottomBarOnScroll() = preferenceStore.getBoolean("bottom_nav_hide_on_scroll", false)
 
-    fun hideTabsCompletely() = preferenceStore.getBoolean("hide_tabs_completely", false)
+    // ANZ -->
+    fun hideTabsCompletely() = preferenceStore.getBoolean("hide_tabs_completely", true)
+    // ANZ <--
 
     // Adaptive Navigation Toggles
     fun adaptiveNavEnabled() = preferenceStore.getBoolean("adaptive_nav_enabled", false)
@@ -122,7 +129,7 @@ class UiPreferences(
         val lastVisible = bottomNavTabs().get()
         val lastHidden = bottomNavHiddenTabs().get()
         val lastBehaviors = bottomNavBehaviors().get()
-        
+
         try {
             val validated = NavConfigValidator.validate(config)
             bottomNavTabs().set(validated.visibleTabs)
@@ -179,9 +186,13 @@ class UiPreferences(
 
     fun dynamicAnimeTheme() = preferenceStore.getBoolean("pref_dynamic_manga_theme", true)
 
-    fun dynamicPlayerTheme() = preferenceStore.getBoolean("pref_dynamic_player_theme", true)
+    // ANZ -->
+    fun themeCoverBasedStyle() = preferenceStore.getEnum("pref_theme_cover_based_style_key", PaletteStyle.Vibrant)
 
-    fun autoExpandAnimeDescription() = preferenceStore.getBoolean("pref_auto_expand_anime_description", false)
+    fun topAlignCover() = preferenceStore.getBoolean("top_align_cover", false)
+    // ANZ <--
+
+    fun dynamicPlayerTheme() = preferenceStore.getBoolean("pref_dynamic_player_theme", true)
 
     fun panoramaCover() = preferenceStore.getBoolean("pref_panorama_cover", false)
 
@@ -208,16 +219,17 @@ class UiPreferences(
         return pref
     }
 
-    fun containerStyles() = preferenceStore.getStringSet(
-        "pref_ui_container_styles",
-        setOf(
-            ContainerStyle.LIBRARY,
-            ContainerStyle.UPDATES,
-            ContainerStyle.HISTORY,
-            ContainerStyle.SETTINGS,
-            ContainerStyle.BROWSE,
-        ),
-    )
+    // ANZ -->
+    fun tachiStyle() = preferenceStore.getBoolean("pref_ui_tachi_style", false)
+
+    fun showRelatedAnime() = preferenceStore.getBoolean("pref_show_related_anime", true)
+
+    fun showCast() = preferenceStore.getBoolean("pref_show_cast", true)
+
+    fun showComments() = preferenceStore.getBoolean("pref_show_comments", true)
+
+    fun imagesInDescription() = preferenceStore.getBoolean("pref_render_images_description", true)
+    // ANZ <--
 
     fun animatedTransitions() = preferenceStore.getBoolean("pref_animated_transitions_key", true)
 
@@ -234,13 +246,4 @@ class UiPreferences(
             else -> DateTimeFormatter.ofPattern(format, Locale.getDefault())
         }
     }
-}
-
-object ContainerStyle {
-    const val LIBRARY = "library"
-    const val UPDATES = "updates"
-    const val HISTORY = "history"
-    const val DETAILS = "details"
-    const val SETTINGS = "settings"
-    const val BROWSE = "browse"
 }

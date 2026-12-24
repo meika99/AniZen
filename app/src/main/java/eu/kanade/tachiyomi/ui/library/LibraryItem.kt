@@ -14,12 +14,19 @@ data class LibraryItem(
     val sourceLanguage: String = "",
     val showSourceIcon: Boolean = false,
     val showLanguageIcon: Boolean = false,
+    // ANZ -->
+    val showUnseenBadge: Boolean = true,
+    // ANZ <--
     val domainSource: tachiyomi.domain.source.model.Source? = null,
 ) {
-    private val sourceManager: SourceManager = Injekt.get()
-
+    // ANZ -->
     val source by lazy { sourceManager.getOrStub(libraryAnime.anime.source) }
     val sourceName by lazy { source.getNameForAnimeInfo() }
+
+    companion object {
+        private val sourceManager: SourceManager by lazy { Injekt.get() }
+    }
+    // ANZ <--
 
     /**
      * Checks if a query matches the anime
@@ -59,4 +66,3 @@ data class LibraryItem(
         }
     }
 }
-

@@ -30,15 +30,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BorderColor
-import androidx.compose.material.icons.filled.BorderStyle
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.FormatBold
-import androidx.compose.material.icons.filled.FormatClear
-import androidx.compose.material.icons.filled.FormatColorText
-import androidx.compose.material.icons.filled.FormatItalic
-import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -47,17 +38,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import com.yubyf.truetypeparser.TTFFile
-import androidx.compose.ui.platform.LocalContext
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.components.DropdownMenu
 import eu.kanade.presentation.player.components.ExpandableCard
@@ -70,11 +60,17 @@ import eu.kanade.tachiyomi.ui.player.controls.panelCardsColors
 import eu.kanade.tachiyomi.ui.player.settings.SubtitleJustification
 import eu.kanade.tachiyomi.ui.player.settings.SubtitlePreferences
 import `is`.xyz.mpv.MPV
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.collections.immutable.persistentListOf
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.BorderColor
+import mihon.icons.materialsymbols.rounded.BorderStyle
+import mihon.icons.materialsymbols.rounded.Check
+import mihon.icons.materialsymbols.rounded.FormatBold
+import mihon.icons.materialsymbols.rounded.FormatClear
+import mihon.icons.materialsymbols.rounded.FormatColorText
+import mihon.icons.materialsymbols.rounded.FormatItalic
+import mihon.icons.materialsymbols.rounded.FormatSize
 import tachiyomi.core.common.preference.deleteAndGet
-import tachiyomi.domain.storage.service.StorageManager
-import kotlinx.collections.immutable.toImmutableList
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
@@ -89,34 +85,19 @@ fun SubtitleSettingsTypographyCard(
     mpv: MPV? = (LocalContext.current as? PlayerActivity)?.viewModel?.mpv,
 ) {
     val preferences = remember { Injekt.get<SubtitlePreferences>() }
-    val storageManager = remember { Injekt.get<StorageManager>() }
+    val viewModel = (LocalContext.current as? PlayerActivity)?.viewModel
     var isExpanded by remember { mutableStateOf(true) }
 
-    val fontsDir = storageManager.getFontsDirectory()
-    val fonts by remember { mutableStateOf(mutableListOf(preferences.subtitleFont().defaultValue())) }
-    var fontsLoadingIndicator: (@Composable () -> Unit)? by remember {
-        val indicator: (@Composable () -> Unit) = {
-            CircularProgressIndicator(Modifier.size(32.dp))
-        }
-        mutableStateOf(indicator)
+    val defaultFonts = remember { persistentListOf(preferences.subtitleFont().defaultValue()) }
+    val fonts by if (viewModel != null) {
+        viewModel.fontList.collectAsState()
+    } else {
+        remember { mutableStateOf(defaultFonts) }
     }
-    LaunchedEffect(Unit) {
-        if (fontsDir == null) {
-            fontsLoadingIndicator = null
-            return@LaunchedEffect
-        }
-        withContext(Dispatchers.IO) {
-            fontsDir.listFiles()?.filter { file ->
-                file.name?.lowercase()?.matches(FONT_EXTENSION_REGEX) == true
-            }?.mapNotNull {
-                runCatching { TTFFile.open(it.openInputStream()).families.values.first() }.getOrNull()
-            }?.let {
-                fonts.addAll(
-                    it.distinct(),
-                )
-            }
-            fontsLoadingIndicator = null
-        }
+    val fontsLoadingIndicator: (@Composable () -> Unit)? = if (fonts.isEmpty()) {
+        { CircularProgressIndicator(Modifier.size(32.dp)) }
+    } else {
+        null
     }
 
     ExpandableCard(
@@ -126,7 +107,7 @@ fun SubtitleSettingsTypographyCard(
             Row(
                 horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.medium),
             ) {
-                Icon(Icons.Default.FormatColorText, null)
+                Icon(MaterialSymbols.Rounded.FormatColorText, null)
                 Text(stringResource(MR.strings.player_sheets_sub_typography_title))
             }
         },
@@ -178,7 +159,7 @@ fun SubtitleSettingsTypographyCard(
                     },
                 ) {
                     Icon(
-                        Icons.Default.FormatBold,
+                        MaterialSymbols.Rounded.FormatBold,
                         null,
                         modifier = Modifier.size(32.dp),
                     )
@@ -192,7 +173,7 @@ fun SubtitleSettingsTypographyCard(
                     },
                 ) {
                     Icon(
-                        Icons.Default.FormatItalic,
+                        MaterialSymbols.Rounded.FormatItalic,
                         null,
                         modifier = Modifier.size(32.dp),
                     )
@@ -233,7 +214,7 @@ fun SubtitleSettingsTypographyCard(
                         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Default.FormatClear, null)
+                        Icon(MaterialSymbols.Rounded.FormatClear, null)
                         Text(stringResource(MR.strings.action_reset))
                     }
                 }
@@ -251,7 +232,9 @@ fun SubtitleSettingsTypographyCard(
                 )
                 ExposedTextDropDownMenu(
                     selectedValue = font,
-                    options = fonts.toImmutableList(),
+                    // ANZ -->
+                    options = fonts,
+                    // ANZ <--
                     label = stringResource(MR.strings.player_sheets_sub_typography_font),
                     onValueChangedEvent = {
                         font = it
@@ -277,7 +260,7 @@ fun SubtitleSettingsTypographyCard(
                     // ANZ <--
                 },
             ) {
-                Icon(Icons.Default.FormatSize, null)
+                Icon(MaterialSymbols.Rounded.FormatSize, null)
             }
 
             var selectingBorderStyle by remember { mutableStateOf(false) }
@@ -297,7 +280,7 @@ fun SubtitleSettingsTypographyCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.large),
                 ) {
-                    Icon(Icons.Default.BorderStyle, null)
+                    Icon(MaterialSymbols.Rounded.BorderStyle, null)
                     Column {
                         Text(
                             text = stringResource(MR.strings.player_sheets_sub_typography_border_style),
@@ -324,7 +307,7 @@ fun SubtitleSettingsTypographyCard(
                             trailingIcon = {
                                 if (borderStyle == it) {
                                     Icon(
-                                        imageVector = Icons.Default.Check,
+                                        imageVector = MaterialSymbols.Rounded.Check,
                                         contentDescription = null,
                                     )
                                 }
@@ -345,7 +328,7 @@ fun SubtitleSettingsTypographyCard(
                     // ANZ <--
                 },
                 max = 100,
-                icon = { Icon(Icons.Default.BorderColor, null) },
+                icon = { Icon(MaterialSymbols.Rounded.BorderColor, null) },
             )
             SliderItem(
                 stringResource(MR.strings.player_sheets_subtitles_shadow_offset),
@@ -364,8 +347,6 @@ fun SubtitleSettingsTypographyCard(
         }
     }
 }
-
-private val FONT_EXTENSION_REGEX = Regex(""".*\.[ot]tf${'$'}""")
 
 // ANZ -->
 fun resetTypography(mpv: MPV?, preferences: SubtitlePreferences) {

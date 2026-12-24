@@ -69,6 +69,11 @@ sealed class Preference {
             override val enabled: Boolean = true,
             override val onValueChanged: suspend (newValue: Int) -> Boolean = { true },
             val onValueChangeFinished: (suspend (newValue: Int) -> Unit)? = null,
+            // ANZ -->
+            val steps: Int = 0,
+            val showPill: Boolean = false,
+            val valueTextFormatter: ((Int) -> String)? = null,
+            // ANZ <--
         ) : PreferenceItem<Int>()
 
         /**
@@ -214,6 +219,10 @@ sealed class Preference {
             override val icon: ImageVector? = null,
             override val enabled: Boolean = true,
             override val onValueChanged: suspend (newValue: String) -> Boolean = { true },
+            // ANZ -->
+            val validate: (String) -> Boolean = { true },
+            val errorMessage: ((String) -> String)? = null,
+            // ANZ <--
         ) : PreferenceItem<String>()
 
         /**

@@ -1,7 +1,6 @@
 package eu.kanade.domain.episode.interactor
 
 import eu.kanade.domain.anime.interactor.UpdateAnime
-import tachiyomi.domain.anime.model.toSAnime
 import eu.kanade.domain.episode.model.copyFromSEpisode
 import eu.kanade.domain.episode.model.toSEpisode
 import eu.kanade.tachiyomi.data.download.DownloadManager
@@ -12,6 +11,7 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import tachiyomi.data.episode.EpisodeSanitizer
 import tachiyomi.data.source.NoResultsException
 import tachiyomi.domain.anime.model.Anime
+import tachiyomi.domain.anime.model.toSAnime
 import tachiyomi.domain.episode.interactor.GetEpisodesByAnimeId
 import tachiyomi.domain.episode.interactor.ShouldUpdateDbEpisode
 import tachiyomi.domain.episode.interactor.UpdateEpisode
@@ -19,6 +19,7 @@ import tachiyomi.domain.episode.model.Episode
 import tachiyomi.domain.episode.model.toEpisodeUpdate
 import tachiyomi.domain.episode.repository.EpisodeRepository
 import tachiyomi.domain.episode.service.EpisodeRecognition
+import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.source.localanime.isLocal
 import java.lang.Long.max
 import java.time.ZonedDateTime
@@ -32,6 +33,9 @@ class SyncEpisodesWithSource(
     private val updateAnime: UpdateAnime,
     private val updateEpisode: UpdateEpisode,
     private val getEpisodesByAnimeId: GetEpisodesByAnimeId,
+    // ANZ -->
+    private val libraryPreferences: LibraryPreferences,
+    // ANZ <--
 ) {
 
     /**
@@ -129,6 +133,9 @@ class SyncEpisodesWithSource(
                             anime.ogTitle,
                             // SY <--
                             anime.source,
+                            // ANZ -->
+                            episodeUrl = dbEpisode.url,
+                            // ANZ <--
                         )
 
                     if (shouldRenameEpisode) {
@@ -178,11 +185,28 @@ class SyncEpisodesWithSource(
         val deletedEpisodeNumberDateFetchMap = removedEpisodes.sortedByDescending { it.dateFetch }
             .associate { it.episodeNumber to it.dateFetch }
 
+        // ANZ -->
+        val seenEpisodeNumbers = dbEpisodes
+            .asSequence()
+            .filter { it.isRecognizedNumber && it.seen }
+            .map { it.episodeNumber }
+            .toSet()
+
+        val markDuplicateAsSeen = libraryPreferences.markDuplicateSeenEpisodeAsSeen().get()
+            .contains(LibraryPreferences.MARK_DUPLICATE_EPISODE_SEEN_NEW)
+        // ANZ <--
+
         // Date fetch is set in such a way that the upper ones will have bigger value than the lower ones
         // Sources MUST return the episodes from most to less recent, which is common.
         var itemCount = newEpisodes.size
         var updatedToAdd = newEpisodes.map { toAddItem ->
             var episode = toAddItem.copy(dateFetch = nowMillis + itemCount--)
+
+            // ANZ -->
+            if (episode.isRecognizedNumber && episode.episodeNumber in seenEpisodeNumbers && markDuplicateAsSeen) {
+                episode = episode.copy(seen = true)
+            }
+            // ANZ <--
 
             if (!episode.isRecognizedNumber || episode.episodeNumber !in deletedEpisodeNumbers) return@map episode
 

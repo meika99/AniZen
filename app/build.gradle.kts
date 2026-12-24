@@ -7,7 +7,6 @@ import java.util.Properties
 plugins {
     id("mihon.android.application")
     id("mihon.android.application.compose")
-    id("com.github.zellius.shortcut-helper")
     kotlin("plugin.parcelize")
     kotlin("plugin.serialization")
     alias(libs.plugins.aboutLibraries)
@@ -21,7 +20,9 @@ if (Config.includeTelemetry && file("google-services.json").exists()) {
     }
 }
 
-shortcutHelper.setFilePath("./shortcuts.xml")
+// ANZ -->
+// App shortcuts XML is generated per variant in androidComponents.onVariants below
+// ANZ <--
 
 android {
     namespace = "eu.kanade.tachiyomi"
@@ -45,13 +46,19 @@ android {
         }
     }
 
-    compileSdk = 36
+    // ANZ -->
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
+    // ANZ <--
 
     defaultConfig {
         applicationId = "app.anizen"
 
-        versionCode = 718
-        versionName = "0.5.218"
+        versionCode = 736
+        versionName = "1.1.9"
 
         manifestPlaceholders["author"] = "@salmanbappi"
 
@@ -66,6 +73,15 @@ android {
         buildConfigField("boolean", "UPDATER_ENABLED", "${Config.enableUpdater}")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // ANZ -->
+        externalNativeBuild {
+            cmake {
+                cppFlags += "-std=c++20"
+                arguments += "-DANDROID_STL=c++_shared"
+            }
+        }
+        // ANZ <--
     }
 
     buildTypes {
@@ -208,6 +224,9 @@ android {
     buildFeatures {
         viewBinding = true
         buildConfig = true
+        // ANZ -->
+        prefab = true
+        // ANZ <--
 
         // Disable some unused things
         aidl = true
@@ -215,25 +234,30 @@ android {
         shaders = false
     }
 
+    // ANZ -->
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
+    }
+    // ANZ <--
+
     lint {
         abortOnError = false
         checkReleaseBuilds = false
     }
 
-    applicationVariants.all {
-        if (buildType.name == "preview") {
-            outputs.all {
-                val output = this as? com.android.build.gradle.api.ApkVariantOutput
-                output?.versionNameOverride = "r-${getCommitCount()}"
-            }
-        }
-    }
+    // ANZ -->
+    // versionNameOverride for preview builds is configured via androidComponents.onVariants below
+    // ANZ <--
 }
 
 kotlin {
     compilerOptions {
         freeCompilerArgs.addAll(
-            "-P=plugin:androidx.compose.compiler.plugins.kotlin:strongSkipping=true",
+            // ANZ -->
+            // strongSkipping is enabled by default and removed as a plugin option in Kotlin 2.5.0
+            // ANZ <--
             "-opt-in=androidx.compose.animation.ExperimentalAnimationApi",
             "-opt-in=androidx.compose.animation.graphics.ExperimentalAnimationGraphicsApi",
             "-opt-in=androidx.compose.foundation.ExperimentalFoundationApi",
@@ -260,6 +284,9 @@ dependencies {
     // SY <-
     implementation(projects.core.archive)
     implementation(projects.core.common)
+    // ANZ -->
+    implementation(projects.core.downloader)
+    // ANZ <--
     implementation(projects.coreMetadata)
     implementation(projects.sourceApi)
     implementation(projects.sourceLocal)
@@ -268,9 +295,20 @@ dependencies {
     implementation(projects.presentationCore)
     implementation(projects.presentationWidget)
     implementation(projects.telemetry)
+    // ANZ -->
+    implementation(projects.icons.materialSymbols)
+    implementation(projects.icons.customMaterialSymbols)
+    implementation(projects.icons.simpleIcons)
+    // ANZ <--
 
     // Compose
     implementation(compose.activity)
+    // ANZ -->
+    // Fix IllegalStateException ("This input is not added to any dispatcher") in
+    // OnBackInvokedInput.onBackProgressed during predictive back teardown.
+    implementation("androidx.navigationevent:navigationevent:1.2.0")
+    implementation("androidx.navigationevent:navigationevent-compose:1.2.0")
+    // ANZ <--
     implementation(compose.foundation)
     implementation(compose.material3.core)
     implementation(compose.material.icons)
@@ -301,6 +339,10 @@ dependencies {
     implementation(androidx.annotation)
     implementation(androidx.appcompat)
     implementation(androidx.biometricktx)
+    // ANZ -->
+    implementation(androidx.browser)
+    implementation(files("libs/discord_partner_sdk.aar"))
+    // ANZ <--
     implementation(androidx.constraintlayout)
     implementation(aniyomilibs.compose.constraintlayout)
     implementation(androidx.corektx)
@@ -424,14 +466,59 @@ dependencies {
     implementation(aniyomilibs.nanohttpd)
 }
 
+// ANZ -->
+abstract class GenerateShortcutsTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val shortcutsFile: RegularFileProperty
+
+    @get:Input
+    abstract val targetPackage: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val pkg = targetPackage.get()
+        val content = shortcutsFile.get().asFile.readText()
+            .replace(
+                "<intent\n",
+                "<intent\n            android:targetPackage=\"$pkg\"\n",
+            )
+            .replace(
+                "<intent\r\n",
+                "<intent\r\n            android:targetPackage=\"$pkg\"\r\n",
+            )
+        outputDir.get().asFile.resolve("xml/shortcuts.xml").apply {
+            parentFile.mkdirs()
+            writeText(content)
+        }
+    }
+}
+
 androidComponents {
+    onVariants { variant ->
+        val resSource = variant.sources.res ?: return@onVariants
+        val variantName = variant.name.replaceFirstChar { it.uppercase() }
+        val task = tasks.register<GenerateShortcutsTask>("generate${variantName}Shortcuts") {
+            shortcutsFile.set(layout.projectDirectory.file("shortcuts.xml"))
+            targetPackage.set(variant.applicationId)
+        }
+        resSource.addGeneratedSourceDirectory(task) { it.outputDir }
+    }
+    onVariants(selector().withBuildType("preview")) { variant ->
+        variant.outputs.forEach { output ->
+            output.versionName.set("r-${getCommitCount()}")
+        }
+    }
+    // ANZ <--
     onVariants(selector().withFlavor("default" to "standard")) {
         // Only excluding in standard flavor because this breaks
         // Layout Inspector's Compose tree
         it.packaging.resources.excludes.add("META-INF/*.version")
     }
 }
-
 
 buildscript {
     dependencies {

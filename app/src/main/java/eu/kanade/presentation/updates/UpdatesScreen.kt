@@ -1,34 +1,31 @@
 package eu.kanade.presentation.updates
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.FlipToBack
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.SelectAll
-import androidx.compose.material.icons.outlined.Panorama
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+// ANZ -->
+// ANZ <--
+// ANZ -->
 import androidx.compose.material3.MaterialTheme
+// ANZ <--
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.togetherWith
 import androidx.compose.ui.util.fastAll
 import androidx.compose.ui.util.fastAny
+import eu.kanade.domain.ui.UiPreferences
+import eu.kanade.domain.ui.model.PanoramaMode
 import eu.kanade.presentation.anime.components.AnimeBottomActionMenu
 import eu.kanade.presentation.anime.components.EpisodeDownloadAction
 import eu.kanade.presentation.components.AppBar
@@ -51,12 +48,13 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.time.LocalDate
 import kotlin.time.Duration.Companion.seconds
-
-import eu.kanade.domain.ui.ContainerStyle
-import eu.kanade.domain.ui.UiPreferences
-import eu.kanade.domain.ui.model.PanoramaMode
-import eu.kanade.presentation.components.PanoramaModeToggle
 import tachiyomi.presentation.core.util.collectAsState as collectAsStatePref
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.CalendarMonth
+import mihon.icons.materialsymbols.rounded.FilterList
+import mihon.icons.materialsymbols.rounded.FlipToBack
+import mihon.icons.materialsymbols.rounded.Refresh
+import mihon.icons.materialsymbols.rounded.SelectAll
 
 @Composable
 fun UpdateScreen(
@@ -76,15 +74,26 @@ fun UpdateScreen(
     onUpdateSelected: (UpdatesItem, UpdatesScreenModel.UpdateSelectionOptions) -> Unit,
     onOpenEpisode: (UpdatesItem, altPlayer: Boolean) -> Unit,
     onOpenSchedule: () -> Unit,
+    // ANZ -->
+    onFilterClicked: () -> Unit = {},
+    hasActiveFilters: Boolean = false,
+    usePanoramaCover: Boolean = false,
+    // ANZ <--
     navigateUp: (() -> Unit)?,
 ) {
     val uiPreferences = remember { Injekt.get<UiPreferences>() }
     val globalPanorama by uiPreferences.panoramaCover().collectAsStatePref() as State<Boolean>
     val updatesMode by uiPreferences.updatesPanoramaMode().collectAsStatePref() as State<PanoramaMode>
-    val effectivePanorama = remember(globalPanorama, updatesMode) { updatesMode.resolve(globalPanorama) }
+    // ANZ -->
+    val effectivePanorama = remember(globalPanorama, updatesMode, usePanoramaCover) {
+        usePanoramaCover || updatesMode.resolve(globalPanorama)
+    }
+    // ANZ <--
 
-    val containerStyles by uiPreferences.containerStyles().collectAsStatePref() as State<Set<String>>
-    val useContainer = remember(containerStyles) { ContainerStyle.UPDATES in containerStyles }
+    // ANZ -->
+    val tachiStyle by uiPreferences.tachiStyle().collectAsStatePref() as State<Boolean>
+    val useContainer = !tachiStyle
+    // ANZ <--
 
     BackHandler(enabled = state.selectionMode, onBack = { onSelectAll(false) })
 
@@ -93,17 +102,16 @@ fun UpdateScreen(
             UpdatesAppBar(
                 onUpdateLibrary = { onUpdateLibrary() },
                 onOpenSchedule = onOpenSchedule,
+                // ANZ -->
+                onFilterClicked = onFilterClicked,
+                hasFilters = hasActiveFilters,
+                // ANZ <--
                 actionModeCounter = state.selected.size,
                 onSelectAll = { onSelectAll(true) },
                 onInvertSelection = { onInvertSelection() },
                 onCancelActionMode = { onSelectAll(false) },
                 navigateUp = navigateUp,
                 scrollBehavior = scrollBehavior,
-                panoramaMode = updatesMode,
-                globalPanorama = globalPanorama,
-                onPanoramaModeChange = { next ->
-                    uiPreferences.updatesPanoramaMode().set(next)
-                },
             )
         },
         bottomBar = {
@@ -139,7 +147,7 @@ fun UpdateScreen(
                 ).togetherWith(
                     soup.compose.material.motion.animation.materialFadeThroughOut(
                         durationMillis = 250,
-                    )
+                    ),
                 )
             },
             label = "updatesContent",
@@ -170,18 +178,18 @@ fun UpdateScreen(
                         ) {
                             updatesLastUpdatedItem(lastUpdated)
 
-                        updatesUiItems(
-                            uiModels = state.uiModels,
-                            expandedState = state.expandedState,
-                            onToggleExpand = onToggleExpand,
-                            selectionMode = state.selectionMode,
-                            onUpdateSelected = onUpdateSelected,
-                            onClickCover = onClickCover,
-                            onClickUpdate = onOpenEpisode,
-                            onDownloadEpisode = onDownloadEpisode,
-                            useContainer = useContainer,
-                            usePanorama = effectivePanorama,
-                        )
+                            updatesUiItems(
+                                uiModels = state.uiModels,
+                                expandedState = state.expandedState,
+                                onToggleExpand = onToggleExpand,
+                                selectionMode = state.selectionMode,
+                                onUpdateSelected = onUpdateSelected,
+                                onClickCover = onClickCover,
+                                onClickUpdate = onOpenEpisode,
+                                onDownloadEpisode = onDownloadEpisode,
+                                useContainer = useContainer,
+                                usePanorama = effectivePanorama,
+                            )
                         }
                     }
                 }
@@ -194,15 +202,16 @@ fun UpdateScreen(
 private fun UpdatesAppBar(
     onUpdateLibrary: () -> Unit,
     onOpenSchedule: () -> Unit,
+    // ANZ -->
+    onFilterClicked: () -> Unit,
+    hasFilters: Boolean,
+    // ANZ <--
     // For action mode
     actionModeCounter: Int,
     onSelectAll: () -> Unit,
     onInvertSelection: () -> Unit,
     onCancelActionMode: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior,
-    panoramaMode: PanoramaMode,
-    globalPanorama: Boolean,
-    onPanoramaModeChange: (PanoramaMode) -> Unit,
     navigateUp: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -210,21 +219,24 @@ private fun UpdatesAppBar(
         modifier = modifier,
         title = stringResource(MR.strings.label_recent_updates),
         actions = {
-            PanoramaModeToggle(
-                panoramaMode = panoramaMode,
-                globalPanorama = globalPanorama,
-                onPanoramaModeChange = onPanoramaModeChange,
-            )
             AppBarActions(
                 persistentListOf(
+                    // ANZ -->
+                    AppBar.Action(
+                        title = stringResource(MR.strings.action_filter),
+                        icon = MaterialSymbols.Rounded.FilterList,
+                        iconTint = if (hasFilters) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current,
+                        onClick = onFilterClicked,
+                    ),
+                    // ANZ <--
                     AppBar.Action(
                         title = stringResource(MR.strings.label_schedule_short),
-                        icon = Icons.Outlined.CalendarMonth,
+                        icon = MaterialSymbols.Rounded.CalendarMonth,
                         onClick = onOpenSchedule,
                     ),
                     AppBar.Action(
                         title = stringResource(MR.strings.action_update_library),
-                        icon = Icons.Outlined.Refresh,
+                        icon = MaterialSymbols.Rounded.Refresh,
                         onClick = onUpdateLibrary,
                     ),
                 ),
@@ -237,12 +249,12 @@ private fun UpdatesAppBar(
                 persistentListOf(
                     AppBar.Action(
                         title = stringResource(MR.strings.action_select_all),
-                        icon = Icons.Outlined.SelectAll,
+                        icon = MaterialSymbols.Rounded.SelectAll,
                         onClick = onSelectAll,
                     ),
                     AppBar.Action(
                         title = stringResource(MR.strings.action_select_inverse),
-                        icon = Icons.Outlined.FlipToBack,
+                        icon = MaterialSymbols.Rounded.FlipToBack,
                         onClick = onInvertSelection,
                     ),
                 ),
@@ -321,6 +333,9 @@ sealed interface UpdatesUiModel {
     ) : Item(item, position, isExpandable)
 
     enum class ItemPosition {
-        SINGLE, TOP, MIDDLE, BOTTOM
+        SINGLE,
+        TOP,
+        MIDDLE,
+        BOTTOM,
     }
 }

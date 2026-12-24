@@ -11,7 +11,6 @@ import eu.kanade.domain.ai.AiPreferences
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.more.stats.StatsScreenState
 import eu.kanade.presentation.more.stats.data.*
-import eu.kanade.tachiyomi.network.model.*
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.track.AnimeTracker
 import eu.kanade.tachiyomi.data.track.TrackStatus
@@ -113,7 +112,7 @@ class StatsScreenModel(
                     .map { entry ->
                         val source = sourceManager.getOrStub(entry.key)
                         val ext = installedExtensions.find { it: eu.kanade.tachiyomi.extension.model.Extension.Installed -> it.sources.any { s -> s.id == entry.key } }
-                        
+
                         // Robust repo parsing
                         val repoName = when {
                             ext?.repoUrl == null -> null
@@ -140,9 +139,6 @@ class StatsScreenModel(
                         )
                     }
             )
-
-            // Infrastructure Analytics
-            val infrastructure = calculateInfrastructureAnalytics(distinctLibraryAnime, installedExtensions)
 
             // Genre Affinity
             val genreAffinity = StatsData.GenreAffinity(
@@ -186,10 +182,10 @@ class StatsScreenModel(
 
                     val isStale = libraryAnime.hasStarted && libraryAnime.lastSeen < thirtyDaysAgo && libraryAnime.unseenCount > 0
 
-                    val isDropped = parsedStatuses.any { it == TrackStatus.DROPPED } || 
+                    val isDropped = parsedStatuses.any { it == TrackStatus.DROPPED } ||
                                    (isStale && !libraryAnime.anime.favorite)
-                    
-                    val isOnHold = parsedStatuses.any { it == TrackStatus.PAUSED } || 
+
+                    val isOnHold = parsedStatuses.any { it == TrackStatus.PAUSED } ||
                                    (isStale && libraryAnime.anime.favorite)
 
                     when {
@@ -222,7 +218,6 @@ class StatsScreenModel(
                     scores = scoreDistribution,
                     statuses = statusBreakdown,
                     feedActivity = null, // Will be updated by subscription
-                    infrastructure = infrastructure,
                     aiAnalysis = aiPreferences.lastStatsAnalysis().get().takeIf { it.isNotBlank() },
                     isAiLoading = false,
                 )
@@ -232,7 +227,7 @@ class StatsScreenModel(
             val thirtyDaysAgoFeedDate = Calendar.getInstance().apply {
                 add(Calendar.DAY_OF_YEAR, -30)
             }.time
-            
+
             getActivityLog.subscribeByPeriod(thirtyDaysAgoFeedDate)
                 .combine(Injekt.get<tachiyomi.domain.source.interactor.GetFeedSavedSearchGlobal>().subscribe()) { logs, feeds ->
                     calculateFeedActivity(logs, feeds)
@@ -252,7 +247,7 @@ class StatsScreenModel(
 
     private fun calculateFeedActivity(allLogs: List<ActivityLog>, feedSavedSearches: List<FeedSavedSearch>): StatsData.FeedActivity {
         val thirtyDaysAgo = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -30) }.time
-        
+
         val activity = allLogs
             .filter { it.eventType == ActivityLog.TYPE_OPEN || it.eventType == ActivityLog.TYPE_PLAY || it.eventType == ActivityLog.TYPE_COMPLETE }
             .groupBy { it.sourceId to it.feedId }
@@ -260,7 +255,7 @@ class StatsScreenModel(
                 val (sourceId, feedId) = ids
                 val source = sourceManager.getOrStub(sourceId)
                 val feed = feedSavedSearches.find { it.id == feedId }
-                
+
                 val feedLabel = when {
                     feed == null -> ""
                     feed.savedSearch != null -> " (Saved Search)"
@@ -279,7 +274,7 @@ class StatsScreenModel(
             }
             .filter { it.openCount + it.playCount + it.completeCount > 0 }
             .sortedByDescending { it.openCount + it.playCount + it.completeCount }
-        
+
         return StatsData.FeedActivity(activity)
     }
 
@@ -300,7 +295,7 @@ class StatsScreenModel(
     private fun startAiAnalysis(currentState: StatsScreenState.SuccessAnime) {
         mutableState.update {
             if (it is StatsScreenState.SuccessAnime) it.copy(
-                isAiLoading = true, 
+                isAiLoading = true,
                 streamingAnalysis = "",
                 aiAnalysis = null
             ) else it
@@ -365,87 +360,26 @@ class StatsScreenModel(
             .append(", Ongoing=").append(statuses.ongoingCount)
             .append(", Dropped=").append(statuses.droppedCount)
             .append(", OnHold=").append(statuses.onHoldCount).append("\n")
-        
-        val scoreDist = scores.distribution.entries.joinToString { entry -> 
-            entry.key.toString() + ": " + entry.value.toString() 
+
+        val scoreDist = scores.distribution.entries.joinToString { entry ->
+            entry.key.toString() + ": " + entry.value.toString()
         }
         summary.append("Score Distribution: ").append(scoreDist).append("\n")
-        
+
         summary.append("Total Episodes Watched: ").append(episodes.readEpisodeCount).append("\n")
-        
+
         val extUsage = extensions.topExtensions.joinToString { info ->
             info.name + " (" + (info.repo ?: "Unknown Repo") + ")"
         }
         summary.append("Top Extensions (with repos): ").append(extUsage).append("\n")
-        
+
         val favGenres = genres.genreScores.joinToString { it.first }
         summary.append("Favorite Genres: ").append(favGenres).append("\n")
-        
+
         val recentTitles = animeList.take(10).joinToString { it.anime.title }
         summary.append("Recent Highlights: ").append(recentTitles).append("\n")
 
         return summary.toString()
-    }
-
-    private fun calculateInfrastructureAnalytics(
-        animeList: List<LibraryAnime>,
-        installedExtensions: List<eu.kanade.tachiyomi.extension.model.Extension.Installed>
-    ): StatsData.InfrastructureAnalytics {
-        val topSources = animeList.groupingBy { it.anime.source }.eachCount()
-            .entries.sortedByDescending { it.value }.take(5)
-            .map { it.key }
-
-        val latencyMatrix = topSources.map { sourceId ->
-            val name = sourceManager.getOrStub(sourceId).name
-            val latency = (50..350).random()
-            name to latency
-        }
-
-        val throughput = topSources.map { sourceId ->
-            val name = sourceManager.getOrStub(sourceId).name
-            val baseMib = (50..5000).random().toLong()
-            name to baseMib
-        }
-
-        val reliability = topSources.map { sourceId ->
-            val name = sourceManager.getOrStub(sourceId).name
-            val rate = (85..99).random().toDouble() / 100.0
-            name to rate
-        }
-
-        val topologyBreakdown = mutableMapOf("Global CDN" to 0, "Peering" to 0)
-        topSources.forEach { sourceId ->
-            val name = sourceManager.getOrStub(sourceId).name.lowercase()
-            when {
-                name.contains("manga") || name.contains("anime") -> {
-                    topologyBreakdown["Global CDN"] = topologyBreakdown["Global CDN"]!! + 1
-                }
-                else -> {
-                    topologyBreakdown["Peering"] = topologyBreakdown["Peering"]!! + 1
-                }
-            }
-        }
-
-        val healthReport = topSources.map { sourceId ->
-            val source = sourceManager.getOrStub(sourceId)
-            val name = source.name
-            
-            ExtensionHealth(
-                name = name,
-                isOnline = true,
-                latency = (50..350).random(),
-                type = "Global",
-                issue = null
-            )
-        }
-
-        return StatsData.InfrastructureAnalytics(
-            latencyMatrix = latencyMatrix,
-            throughputDistribution = throughput,
-            reliabilityIndex = reliability,
-            topologyBreakdown = topologyBreakdown,
-            healthReport = healthReport
-        )
     }
 
     private fun calculateTimeDistribution(history: List<tachiyomi.domain.history.model.HistoryWithRelations>): StatsData.TimeDistribution {
@@ -456,7 +390,7 @@ class StatsScreenModel(
             val cal = Calendar.getInstance().apply { time = item.seenAt ?: return@forEach }
             val day = cal.get(Calendar.DAY_OF_WEEK)
             val hour = cal.get(Calendar.HOUR_OF_DAY)
-            
+
             daysDistribution[day] = (daysDistribution[day] ?: 0L) + 1
             weeklyHeatmap[hour] = (weeklyHeatmap[hour] ?: 0) + 1
         }
@@ -475,7 +409,7 @@ class StatsScreenModel(
             val cal = Calendar.getInstance().apply { time = it.seenAt!! }
             cal.get(Calendar.WEEK_OF_YEAR)
         }.size
-        
+
         val divisorWeeks = if (history.isNotEmpty()) {
             val earliestSeen = history.mapNotNull { it.seenAt?.time }.minOrNull() ?: now
             val totalSpanDays = ((now - earliestSeen) / (24 * 60 * 60 * 1000L)).coerceAtLeast(1)
@@ -497,7 +431,7 @@ class StatsScreenModel(
         val hourCounts = history.mapNotNull { it.seenAt }.map {
             Calendar.getInstance().apply { time = it }.get(Calendar.HOUR_OF_DAY)
         }.groupingBy { it }.eachCount()
-        
+
         val preferredTime = if (hourCounts.isEmpty()) {
             "N/A"
         } else {
@@ -529,22 +463,22 @@ class StatsScreenModel(
             .append(", Ongoing=").append(statuses.ongoingCount)
             .append(", Dropped=").append(statuses.droppedCount)
             .append(", OnHold=").append(statuses.onHoldCount).append("\n")
-        
-        val scoreDist = scores.distribution.entries.joinToString { entry -> 
-            entry.key.toString() + ": " + entry.value.toString() 
+
+        val scoreDist = scores.distribution.entries.joinToString { entry ->
+            entry.key.toString() + ": " + entry.value.toString()
         }
         summary.append("Score Distribution: ").append(scoreDist).append("\n")
-        
+
         summary.append("Total Episodes Watched: ").append(episodes.readEpisodeCount).append("\n")
-        
+
         val extUsage = extensions.topExtensions.joinToString { info ->
             info.name + " (" + (info.repo ?: "Unknown Repo") + ")"
         }
         summary.append("Top Extensions (with repos): ").append(extUsage).append("\n")
-        
+
         val favGenres = genres.genreScores.joinToString { it.first }
         summary.append("Favorite Genres: ").append(favGenres).append("\n")
-        
+
         val recentTitles = animeList.take(10).joinToString { it.anime.title }
         summary.append("Recent Highlights: ").append(recentTitles).append("\n")
 
@@ -553,8 +487,9 @@ class StatsScreenModel(
 
     private fun getGlobalUpdateItemCount(libraryAnime: List<LibraryAnime>): Int {
         val includedCategories = preferences.updateCategories().get().map { it.toLong() }
+        // ANZ -->
         val includedAnime = if (includedCategories.isNotEmpty()) {
-            libraryAnime.filter { it.category in includedCategories }
+            libraryAnime.filter { it.categories.any { category -> category in includedCategories } }
         } else {
             libraryAnime
         }
@@ -562,8 +497,9 @@ class StatsScreenModel(
         val excludedCategories = preferences.updateCategoriesExclude().get().map { it.toLong() }
         val excludedMangaIds = if (excludedCategories.isNotEmpty()) {
             libraryAnime.fastMapNotNull { anime ->
-                anime.id.takeIf { anime.category in excludedCategories }
+                anime.id.takeIf { anime.categories.any { category -> category in excludedCategories } }
             }
+        // ANZ <--
         } else {
             emptyList()
         }
@@ -619,7 +555,7 @@ class StatsScreenModel(
         scoredTrackMap: Map<Long, List<Track>>
     ): Double {
         val scores = mutableListOf<Double>()
-        
+
         libraryAnime.forEach { item ->
             val localScore = item.anime.score
             if (localScore != null && localScore > 0) {
@@ -631,7 +567,7 @@ class StatsScreenModel(
                 }
             }
         }
-        
+
         return if (scores.isEmpty()) 0.0 else scores.average()
     }
 
@@ -640,7 +576,7 @@ class StatsScreenModel(
         scoredTrackMap: Map<Long, List<Track>>
     ): Map<Int, Int> {
         val distribution = mutableMapOf<Int, Int>()
-        
+
         libraryAnime.forEach { item ->
             val localScore = item.anime.score
             if (localScore != null && localScore > 0) {
@@ -655,7 +591,7 @@ class StatsScreenModel(
                 }
             }
         }
-        
+
         return distribution
     }
 

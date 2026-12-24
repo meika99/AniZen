@@ -6,22 +6,19 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import eu.kanade.domain.base.BasePreferences
-import eu.kanade.domain.track.model.toDbTrack
-import eu.kanade.domain.track.service.DelayedTrackingUpdateJob
+// ANZ -->
+import eu.kanade.domain.track.interactor.TrackEpisode
+// ANZ <--
 import eu.kanade.domain.track.service.TrackPreferences
-import eu.kanade.domain.track.store.DelayedTrackingStore
 import eu.kanade.tachiyomi.animesource.model.Video
+import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
 import eu.kanade.tachiyomi.data.connections.discord.PlayerData
 import eu.kanade.tachiyomi.data.download.DownloadManager
-import eu.kanade.tachiyomi.data.track.AnimeTracker
-import eu.kanade.tachiyomi.data.track.TrackerManager
-import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.isNsfw
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -29,11 +26,8 @@ import eu.kanade.tachiyomi.ui.player.loader.EpisodeLoader
 import eu.kanade.tachiyomi.ui.player.loader.HosterLoader
 import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
 import eu.kanade.tachiyomi.util.system.LocaleHelper
-import eu.kanade.tachiyomi.util.system.isOnline
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import logcat.LogPriority
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withIOContext
@@ -49,8 +43,6 @@ import tachiyomi.domain.episode.model.EpisodeUpdate
 import tachiyomi.domain.history.interactor.UpsertHistory
 import tachiyomi.domain.history.model.HistoryUpdate
 import tachiyomi.domain.source.service.SourceManager
-import tachiyomi.domain.track.interactor.GetTracks
-import tachiyomi.domain.track.interactor.InsertTrack
 import tachiyomi.i18n.ank.AMR
 import tachiyomi.source.localanime.LocalAnimeSource
 import uy.kohesive.injekt.Injekt
@@ -101,7 +93,9 @@ class ExternalIntents {
             DiscordRPCService.setPlayerActivity(
                 context = context,
                 playerData = PlayerData(
-                    incognitoMode = source.isNsfw() || basePreferences.incognitoMode().get(),
+                    // ANZ -->
+                    incognitoMode = source.isNsfw() || getIncognitoState.await(source.id),
+                    // ANZ <--
                     animeId = anime.id,
                     // AM (CU)>
                     animeTitle = anime.ogTitle,
@@ -157,10 +151,15 @@ class ExternalIntents {
                 downloadManager.isEpisodeDownloaded(
                     episodeName = episode.name,
                     episodeScanlator = episode.scanlator,
-                    animeTitle = anime.title,
+                    // ANZ -->
+                    animeTitle = anime.ogTitle, // ANZ
+                    // ANZ <--
                     sourceId = anime.source,
                     skipCache = true,
                     episodeNumber = episode.episodeNumber,
+                    // ANZ -->
+                    episodeUrl = episode.url,
+                    // ANZ <--
                 )
             }
 
@@ -368,10 +367,12 @@ class ExternalIntents {
      * @param uri the path data of the video.
      */
     private fun getMime(uri: Uri): String {
-        return when (uri.path?.substringAfterLast(".")) {
-            "mp4" -> "video/mp4"
-            "mkv" -> "video/x-matroska"
-            "m3u8" -> "application/x-mpegURL"
+        val uriString = uri.toString()
+        val path = uri.path.orEmpty()
+        return when {
+            path.endsWith(".mp4", ignoreCase = true) -> "video/mp4"
+            path.endsWith(".mkv", ignoreCase = true) -> "video/x-matroska"
+            uriString.contains("m3u8", ignoreCase = true) || uriString.contains("/hls/", ignoreCase = true) -> "application/x-mpegURL"
             else -> "video/*"
         }
     }
@@ -464,17 +465,23 @@ class ExternalIntents {
             // AM (DISCORD) -->
             DiscordRPCService.setAnimeScreen(context, DiscordRPCService.lastUsedScreen)
             // <-- AM (DISCORD)
+            // ANZ -->
             if (cause == "playback_completion" || (currentPosition == duration && duration == 0L)) {
                 saveEpisodeProgress(
                     currentExtEpisode,
                     anime,
                     currentExtEpisode.totalSeconds,
                     currentExtEpisode.totalSeconds,
+                    forceMarkSeen = true,
+                    // ANZ -->
+                    sourceId = anime.source,
+                    // ANZ <--
                 )
             } else {
-                saveEpisodeProgress(currentExtEpisode, anime, currentPosition, duration)
+                saveEpisodeProgress(currentExtEpisode, anime, currentPosition, duration, sourceId = anime.source)
             }
-            saveEpisodeHistory(currentExtEpisode)
+            // ANZ <--
+            saveEpisodeHistory(currentExtEpisode, anime.source)
             downloadManager.deletePendingEpisodes()
         }
     }
@@ -485,22 +492,27 @@ class ExternalIntents {
     private val getAnime: GetAnime = Injekt.get()
     private val sourceManager: SourceManager = Injekt.get()
     private val getEpisodesByAnimeId: GetEpisodesByAnimeId = Injekt.get()
-    private val getTracks: GetTracks = Injekt.get()
-    private val insertTrack: InsertTrack = Injekt.get()
+    // ANZ -->
+    private val trackEpisode: TrackEpisode = Injekt.get()
+    // ANZ <--
     private val downloadManager: DownloadManager by injectLazy()
-    private val delayedTrackingStore: DelayedTrackingStore = Injekt.get()
     private val playerPreferences: PlayerPreferences = Injekt.get()
     private val downloadPreferences: DownloadPreferences = Injekt.get()
     private val trackPreferences: TrackPreferences = Injekt.get()
     private val basePreferences: BasePreferences by injectLazy()
+    // ANZ -->
+    private val getIncognitoState: eu.kanade.domain.source.interactor.GetIncognitoState by injectLazy()
+    // ANZ <--
 
     /**
      * Saves this episode's last seen history if incognito mode isn't on.
      *
      * @param currentEpisode the episode to update.
      */
-    private suspend fun saveEpisodeHistory(currentEpisode: Episode) {
-        if (basePreferences.incognitoMode().get()) return
+    // ANZ -->
+    private suspend fun saveEpisodeHistory(currentEpisode: Episode, sourceId: Long? = null) {
+        if (getIncognitoState.await(sourceId)) return
+        // ANZ <--
         upsertHistory.await(
             HistoryUpdate(currentEpisode.id, Date(), 0),
         )
@@ -520,14 +532,25 @@ class ExternalIntents {
         anime: Anime,
         lastSecondSeen: Long,
         totalSeconds: Long,
+        // ANZ -->
+        forceMarkSeen: Boolean = false,
+        sourceId: Long? = null,
+        // ANZ <--
     ) {
-        if (basePreferences.incognitoMode().get()) return
+        // ANZ -->
+        if (getIncognitoState.await(sourceId)) return
+        // ANZ <--
         val currEp = currentEpisode ?: return
 
-        if (totalSeconds > 0L) {
+        // ANZ -->
+        if (totalSeconds > 0L || forceMarkSeen) {
             val progress = playerPreferences.progressPreference().get()
-            val seen = if (!currEp.seen) lastSecondSeen >= totalSeconds * progress else true
-            updateEpisode.await(
+            val seen = if (!currEp.seen) {
+                forceMarkSeen || (totalSeconds > 0L && lastSecondSeen >= totalSeconds * progress)
+            } else {
+                true
+            }
+            val update = if (totalSeconds > 0L) {
                 EpisodeUpdate(
                     id = currEp.id,
                     seen = seen,
@@ -537,15 +560,22 @@ class ExternalIntents {
                     // <-- AM (FILLERMARK)
                     lastSecondSeen = lastSecondSeen,
                     totalSeconds = totalSeconds,
-                ),
-            )
-            if (trackPreferences.autoUpdateTrack().get() && currEp.seen) {
-                updateTrackEpisodeSeen(currEp.episodeNumber.toDouble(), anime)
+                )
+            } else {
+                EpisodeUpdate(
+                    id = currEp.id,
+                    seen = true,
+                )
             }
+            updateEpisode.await(update)
             if (seen) {
+                if (trackPreferences.autoUpdateTrack().get()) {
+                    trackEpisode.await(Injekt.get<Application>(), anime.id, currEp.episodeNumber.toDouble())
+                }
                 deleteEpisodeIfNeeded(currentEpisode, anime)
             }
         }
+        // ANZ <--
     }
 
     /**
@@ -578,53 +608,6 @@ class ExternalIntents {
 
         if (downloadPreferences.removeAfterMarkedAsSeen().get() && episode.seen) {
             enqueueDeleteSeenEpisodes(episode, anime)
-        }
-    }
-
-    /**
-     * Starts the service that updates the last episode seen in sync services.
-     * This operation will run in a background thread and errors are ignored.
-     *
-     * @param episodeNumber the episode number to be updated.
-     * @param anime the anime of the episode.
-     */
-    private suspend fun updateTrackEpisodeSeen(episodeNumber: Double, anime: Anime) {
-        if (!trackPreferences.autoUpdateTrack().get()) return
-
-        val trackerManager = Injekt.get<TrackerManager>()
-        val context = Injekt.get<Application>()
-
-        withIOContext {
-            getTracks.await(anime.id)
-                .mapNotNull { track ->
-                    val tracker = trackerManager.get(track.trackerId)
-                    if (tracker != null &&
-                        tracker.isLoggedIn &&
-                        tracker is AnimeTracker &&
-                        episodeNumber > track.lastEpisodeSeen
-                    ) {
-                        val updatedTrack = track.copy(lastEpisodeSeen = episodeNumber)
-
-                        // We want these to execute even if the presenter is destroyed and leaks
-                        // for a while. The view can still be garbage collected.
-                        async {
-                            runCatching {
-                                if (context.isOnline()) {
-                                    tracker.animeService.update(updatedTrack.toDbTrack(), true)
-                                    insertTrack.await(updatedTrack)
-                                } else {
-                                    delayedTrackingStore.add(track.animeId, lastEpisodeSeen = episodeNumber)
-                                    DelayedTrackingUpdateJob.setupTask(context)
-                                }
-                            }
-                        }
-                    } else {
-                        null
-                    }
-                }
-                .awaitAll()
-                .mapNotNull { it.exceptionOrNull() }
-                .forEach { logcat(LogPriority.INFO, it) }
         }
     }
 

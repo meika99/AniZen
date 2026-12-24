@@ -135,10 +135,9 @@ class LibraryPreferences(
 
     fun libraryReadDuplicateChapters() = preferenceStore.getBoolean("pref_library_mark_duplicate_chapters", false)
 
-    // SY -->
-    fun skipDupeEpisodes() = preferenceStore.getBoolean("pref_skip_dupe_episodes", false)
-    // SY <--
-    // SY <--
+    // ANZ -->
+    fun markDuplicateSeenEpisodeAsSeen() = preferenceStore.getStringSet("mark_duplicate_seen_episode_seen", emptySet())
+    // ANZ <--
 
     fun hideMissingEpisodes() = preferenceStore.getBoolean("pref_hide_missing_episodes", false)
 
@@ -170,6 +169,10 @@ class LibraryPreferences(
     fun showEpisodeSummary() = preferenceStore.getBoolean("display_episode_summary", true)
 
     fun showEpisodeThumbnail() = preferenceStore.getBoolean("display_episode_thumbnail", true)
+
+    // ANZ -->
+    fun episodeThumbnailSize() = preferenceStore.getInt("default_episode_thumbnail_size", 4)
+    // ANZ <--
 
     fun newShowUpdatesCount() = preferenceStore.getBoolean("library_show_updates_count", true)
 
@@ -270,6 +273,9 @@ class LibraryPreferences(
         )
         showEpisodeSummary().set(anime.showSummaries())
         showEpisodeThumbnail().set(anime.showPreviews())
+        // ANZ -->
+        episodeThumbnailSize().set(anime.episodeThumbnailSize)
+        // ANZ <--
     }
 
     fun autoClearChapterCache() = preferenceStore.getBoolean("auto_clear_chapter_cache", false)
@@ -317,9 +323,9 @@ class LibraryPreferences(
     fun useHierarchicalSeasons() = preferenceStore.getBoolean("use_hierarchical_seasons", true)
 
     fun collapseFolders() = preferenceStore.getBoolean("collapse_library_folders", true)
-    
+
     fun libraryFolders() = preferenceStore.getStringSet("library_folders_set", emptySet())
-    
+
     fun animeFolderMap() = preferenceStore.getStringSet("anime_to_folder_map", emptySet())
 
     fun userAffinityMap() = preferenceStore.getString("user_affinity_map", "{}")
@@ -367,6 +373,15 @@ class LibraryPreferences(
         seasonContinueOverlay.set(anime.seasonContinueOverlay)
         seasonDisplayMode.set(anime.seasonDisplayMode)
     }
+
+    // ANZ -->
+    // Season behavior
+    fun updateSeasonOnRefresh() =
+        preferenceStore.getBoolean("pref_update_season_on_refresh", false)
+
+    fun updateSeasonOnLibraryUpdate() =
+        preferenceStore.getBoolean("pref_update_season_on_library_update", false)
+    // ANZ <--
     // <-- AY
 
     companion object {
@@ -380,8 +395,18 @@ class LibraryPreferences(
         const val ANIME_OUTSIDE_RELEASE_PERIOD = "anime_outside_release_period"
 
         // ANZ -->
+        const val MARK_DUPLICATE_EPISODE_SEEN_NEW = "new"
+        const val MARK_DUPLICATE_EPISODE_SEEN_EXISTING = "existing"
         const val FILTER_LIBRARY_CATEGORIES_INCLUDE_PREF_KEY = "pref_filter_library_categories_include"
         const val FILTER_LIBRARY_CATEGORIES_EXCLUDE_PREF_KEY = "pref_filter_library_categories_exclude"
         // ANZ <--
     }
+
+    // ANZ -->
+    fun updateAnimeTitles() = preferenceStore.getBoolean("pref_update_library_anime_titles", false)
+
+    fun disallowNonAsciiFilenames() = preferenceStore.getBoolean("disallow_non_ascii_filenames", false)
+
+    fun enableEpisodeNameHash() = preferenceStore.getBoolean("pref_enable_episode_name_hash", true)
+    // ANZ <--
 }

@@ -11,8 +11,6 @@ interface ExtensionRepoRepository {
 
     suspend fun getRepo(baseUrl: String): ExtensionRepo?
 
-    suspend fun getRepoBySigningKeyFingerprint(fingerprint: String): ExtensionRepo?
-
     fun getCount(): Flow<Int>
 
     suspend fun insertRepo(
@@ -25,6 +23,10 @@ interface ExtensionRepoRepository {
         author: String? = null,
         discord: String? = null,
         icon: String? = null,
+        // ANZ -->
+        isLegacy: Boolean = true,
+        extensionListUrl: String? = null,
+        // ANZ <--
     )
 
     suspend fun upsertRepo(
@@ -37,6 +39,10 @@ interface ExtensionRepoRepository {
         author: String? = null,
         discord: String? = null,
         icon: String? = null,
+        // ANZ -->
+        isLegacy: Boolean = true,
+        extensionListUrl: String? = null,
+        // ANZ <--
     )
 
     suspend fun upsertRepo(repo: ExtensionRepo) {
@@ -50,10 +56,16 @@ interface ExtensionRepoRepository {
             author = repo.author,
             discord = repo.discord,
             icon = repo.icon,
+            // ANZ -->
+            isLegacy = repo.isLegacy,
+            extensionListUrl = repo.extensionListUrl,
+            // ANZ <--
         )
     }
 
-    suspend fun replaceRepo(newRepo: ExtensionRepo)
+    suspend fun updateRepo(oldBaseUrl: String, newRepo: ExtensionRepo)
+
+    suspend fun updateRepos(updates: List<Pair<String, ExtensionRepo>>)
 
     suspend fun deleteRepo(baseUrl: String)
 

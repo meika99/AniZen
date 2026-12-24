@@ -20,11 +20,16 @@ import androidx.work.WorkManager
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
+// ANZ -->
+import coil3.gif.AnimatedImageDecoder
+import coil3.gif.GifDecoder
+// ANZ <--
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.allowRgb565
 import coil3.request.crossfade
 import coil3.util.DebugLogger
+import eu.kanade.tachiyomi.util.system.DeviceUtil
 import com.elvishew.xlog.LogConfiguration
 import com.elvishew.xlog.LogLevel
 import com.elvishew.xlog.XLog
@@ -52,18 +57,18 @@ import eu.kanade.tachiyomi.data.coil.AnimeKeyer
 import eu.kanade.tachiyomi.data.coil.BufferedSourceFetcher
 import eu.kanade.tachiyomi.data.coil.TachiyomiImageDecoder
 import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
+import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.sync.SyncDataJob
 import eu.kanade.tachiyomi.di.AppModule
 import eu.kanade.tachiyomi.di.PreferenceModule
 import eu.kanade.tachiyomi.di.SYPreferenceModule
+import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.NetworkPreferences
 import eu.kanade.tachiyomi.ui.base.delegate.SecureActivityDelegate
-import eu.kanade.tachiyomi.util.system.DeviceUtil
-import eu.kanade.tachiyomi.util.system.GLUtil
-import eu.kanade.tachiyomi.util.system.WebViewUtil
 import eu.kanade.tachiyomi.util.system.CoverColorObserver
+import eu.kanade.tachiyomi.util.system.WebViewUtil
 import eu.kanade.tachiyomi.util.system.animatorDurationScale
 import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.isDebugBuildType
@@ -84,17 +89,17 @@ import logcat.LogcatLogger
 import mihon.core.migration.Migrator
 import mihon.core.migration.migrations.migrations
 import mihon.telemetry.TelemetryConfig
+import okio.Path.Companion.toPath
 import org.conscrypt.Conscrypt
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
-import tachiyomi.domain.storage.service.StorageManager
+import tachiyomi.data.Database
 import tachiyomi.domain.anime.repository.CustomAnimeRepository
 import tachiyomi.domain.source.service.SourceManager
-import tachiyomi.data.Database
-import eu.kanade.tachiyomi.data.download.DownloadManager
+import tachiyomi.domain.storage.service.StorageManager
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.util.TvDevice
 import tachiyomi.presentation.widget.WidgetManager
@@ -106,7 +111,6 @@ import java.io.File
 import java.security.Security
 import java.text.SimpleDateFormat
 import java.util.Locale
-import okio.Path.Companion.toPath
 
 class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factory {
 
@@ -147,11 +151,22 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
         // Startup Optimization: Initialize non-critical components on background thread
         ProcessLifecycleOwner.get().lifecycleScope.launch(Dispatchers.IO) {
+            // ANZ -->
+            // Run channels and Migrator first so MainActivity's Migrator.awaitAndRelease()
+            // never stalls behind CoverColorObserver DB queries or WorkManager initialization.
             setupNotificationChannels()
+            initializeMigrator()
+            // ANZ <--
+
+            // KMK -->
+            // Warm the cover color/ratio cache so the first library scroll is already
+            // smooth instead of extracting + measuring on the fly.
+            CoverColorObserver.load() // KMK
+            // KMK <--
+
             if (!WorkManager.isInitialized()) {
                 WorkManager.initialize(this@App, Configuration.Builder().build())
             }
-            initializeMigrator()
 
             // Eagerly initialize expensive singletons on background thread
             Injekt.get<Database>()
@@ -166,16 +181,22 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
             Injekt.get<eu.kanade.tachiyomi.data.cache.CoverCache>()
             Injekt.get<CustomAnimeRepository>()
 
-            // Warm the cover color/ratio cache so the first library scroll is already
-            // smooth instead of extracting + measuring on the fly (KMK).
-            CoverColorObserver.load()
-            
+            // ANZ -->
+            // Eagerly warm Coil ImageLoader & diskCache so the first scroll frame never
+            // freezes on Okio journal initialization or component registry creation.
+            try { // ANZ
+                val imageLoader = coil3.SingletonImageLoader.get(this@App)
+                imageLoader.diskCache
+            } catch (_: Throwable) {
+            }
+            // ANZ <--
+
             // Dismiss stuck downloader notifications
             val downloadManager = Injekt.get<DownloadManager>()
             withUIContext<Unit> {
                 downloadManager.dismissNotifications()
             }
-            
+
             val syncPreferences: SyncPreferences = Injekt.get()
             val syncTriggerOpt = syncPreferences.getSyncTriggerOptions()
             if (syncPreferences.isSyncEnabled() && syncTriggerOpt.syncOnAppStart) {
@@ -203,6 +224,24 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
             val process = getProcessName()
             if (packageName != process) WebView.setDataDirectorySuffix(process)
         }
+
+        // ANZ -->
+        // Defer WebView/Chromium initialization until the main thread is idle after the first
+        // frame so cold start never stalls on libwebviewchromium.so loading.
+        Looper.myQueue().addIdleHandler {
+            if (!chromiumInitialized) {
+                spoofingChromiumPackage = true
+                try {
+                    WebViewUtil.supportsWebView(this)
+                } catch (_: Throwable) {
+                } finally {
+                    chromiumInitialized = true
+                    spoofingChromiumPackage = false
+                }
+            }
+            false
+        }
+        // ANZ <--
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
 
@@ -274,6 +313,13 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
             components {
                 add(OkHttpNetworkFetcherFactory(callFactoryLazy::value))
                 add(TachiyomiImageDecoder.Factory())
+                // ANZ -->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    add(AnimatedImageDecoder.Factory())
+                } else {
+                    add(GifDecoder.Factory())
+                }
+                // ANZ <--
                 add(BufferedSourceFetcher.Factory())
                 add(AnimeCoverFetcher.AnimeCoverFactory(callFactoryLazy))
                 add(AnimeCoverFetcher.AnimeFactory(callFactoryLazy))
@@ -283,14 +329,17 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                 add(AnimeKeyer())
             }
 
-            // Scrolling Optimization: Smooth transitions and better memory handling
-            crossfade((300 * this@App.animatorDurationScale).toInt())
+            // ANZ -->
+            crossfade((300 * this@App.animatorDurationScale).toInt()) // ANZ
             allowRgb565(DeviceUtil.isLowRamDevice(this@App))
+            // ANZ <--
             if (networkPreferences.verboseLogging().get()) logger(DebugLogger())
 
             memoryCache {
                 MemoryCache.Builder()
-                    .maxSizePercent(this@App, 0.25) // Balanced 25% RAM allocation for stability
+                    // ANZ -->
+                    .maxSizePercent(this@App, 0.15) // Reserve headroom on 512MB largeHeap to prevent OOM
+                    // ANZ <--
                     .build()
             }
             diskCache {
@@ -300,9 +349,10 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                     .build()
             }
 
-            val coreCount = Runtime.getRuntime().availableProcessors()
-            fetcherCoroutineContext(Dispatchers.IO.limitedParallelism(coreCount.coerceIn(4, 12)))
-            decoderCoroutineContext(Dispatchers.IO.limitedParallelism(coreCount.coerceIn(3, 8))) // Balanced for performance and UI smoothness
+            // ANZ -->
+            fetcherCoroutineContext(Dispatchers.IO.limitedParallelism(8)) // ANZ
+            decoderCoroutineContext(Dispatchers.IO.limitedParallelism(3)) // ANZ
+            // ANZ <--
         }.build()
     }
 
@@ -327,24 +377,33 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         DiscordRPCService.stop(applicationContext)
     }
 
-    override fun getPackageName(): String {
+    // ANZ -->
+    @Volatile
+    private var chromiumInitialized = false
+
+    @Volatile
+    private var spoofingChromiumPackage = false
+    private val spoofedPackageName by lazy { WebViewUtil.spoofedPackageName(this) }
+
+    override fun getPackageName(): String { // ANZ
+        if (chromiumInitialized || !spoofingChromiumPackage || Looper.myLooper() != Looper.getMainLooper()) {
+            return super.getPackageName()
+        }
         try {
-            val stackTrace = Looper.getMainLooper().thread.stackTrace
-            val chromiumElement = stackTrace.find {
-                it.className.equals(
-                    "org.chromium.base.BuildInfo",
-                    ignoreCase = true,
-                )
+            val stackTrace = Throwable().stackTrace
+            val checkLimit = minOf(stackTrace.size, 6)
+            for (i in 0 until checkLimit) {
+                val element = stackTrace[i]
+                if (element.className.contains("chromium", ignoreCase = true)) {
+                    chromiumInitialized = true
+                    return spoofedPackageName ?: super.getPackageName()
+                }
             }
-            if (chromiumElement?.methodName.equals("getAll", ignoreCase = true)) {
-                // ANZ -->
-                return WebViewUtil.spoofedPackageName(applicationContext) ?: super.getPackageName()
-                // ANZ <--
-            }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
         return super.getPackageName()
     }
+    // ANZ <--
 
     private fun setupNotificationChannels() {
         try {
@@ -371,33 +430,37 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
         val printers = mutableListOf<Printer>(AndroidPrinter())
 
-        val storageManager = Injekt.get<StorageManager>()
-        val logFolder = runCatching { storageManager.getLogsDirectory() }.getOrNull()
-            ?: run {
-                val internalDir = File(cacheDir, "logs")
-                if (!internalDir.exists()) internalDir.mkdirs()
-                UniFile.fromFile(internalDir)
-            }
+        // ANZ -->
+        // Resolve the SAF log directory lazily inside EnhancedFilePrinter's background worker
+        // thread so App.onCreate() never cold-starts ExternalStorageProvider on the main thread.
+        val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault())
 
-        if (logFolder != null) {
-            val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault())
-
-            printers += EnhancedFilePrinter
-                .Builder(logFolder) {
-                    fileNameGenerator = object : DateFileNameGenerator() {
-                        override fun generateFileName(logLevel: Int, timestamp: Long): String {
-                            return super.generateFileName(
-                                logLevel,
-                                timestamp,
-                            ) + "-${BuildConfig.BUILD_TYPE}.log"
+        printers += EnhancedFilePrinter
+            .Builder(
+                folderProvider = {
+                    val storageManager = Injekt.get<StorageManager>()
+                    runCatching { storageManager.getLogsDirectory() }.getOrNull()
+                        ?: run {
+                            val internalDir = File(cacheDir, "logs")
+                            if (!internalDir.exists()) internalDir.mkdirs()
+                            UniFile.fromFile(internalDir)
                         }
+                },
+            ) {
+                fileNameGenerator = object : DateFileNameGenerator() {
+                    override fun generateFileName(logLevel: Int, timestamp: Long): String {
+                        return super.generateFileName(
+                            logLevel,
+                            timestamp,
+                        ) + "-${BuildConfig.BUILD_TYPE}.log"
                     }
-                    flattener { timeMillis, level, tag, message ->
-                        "${dateFormat.format(timeMillis)} ${LogLevel.getShortLevelName(level)}/$tag: $message"
-                    }
-                    backupStrategy = NeverBackupStrategy()
                 }
-        }
+                flattener { timeMillis, level, tag, message ->
+                    "${dateFormat.format(timeMillis)} ${LogLevel.getShortLevelName(level)}/$tag: $message"
+                }
+                backupStrategy = NeverBackupStrategy()
+            }
+        // ANZ <--
 
         if (!isDebugBuildType) {
             printers += CrashlyticsPrinter(LogLevel.ERROR)
@@ -410,6 +473,24 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
         xLogD("Application booting...")
     }
+
+    // ANZ -->
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            runCatching {
+                SingletonImageLoader.get(this).memoryCache?.clear()
+            }
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        runCatching {
+            SingletonImageLoader.get(this).memoryCache?.clear()
+        }
+    }
+    // ANZ <--
 
     private inner class DisableIncognitoReceiver : BroadcastReceiver() {
         private var registered = false

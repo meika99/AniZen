@@ -1,12 +1,14 @@
 package eu.kanade.tachiyomi.source
 
 import android.content.Context
+import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.online.HttpSource
 import exh.source.BlacklistedSources
 import exh.source.DelegatedHttpSource
 import exh.source.EnhancedHttpSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -15,9 +17,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.repository.StubSourceRepository
@@ -39,6 +42,10 @@ class AndroidSourceManager(
 
     private val downloadManager: DownloadManager by injectLazy()
 
+    // ANZ -->
+    private val sourcePreferences: SourcePreferences by injectLazy()
+    // ANZ <--
+
     private val scope = CoroutineScope(Job() + Dispatchers.IO)
 
     private val sourcesMapFlow = MutableStateFlow(ConcurrentHashMap<Long, Source>())
@@ -51,8 +58,8 @@ class AndroidSourceManager(
     ) { sources, initialized ->
         sources to initialized
     }
-    .filter { it.second }
-    .map { it.first.values.filterIsInstance<CatalogueSource>() }
+        .filter { it.second }
+        .map { it.first.values.filterIsInstance<CatalogueSource>() }
 
     init {
         scope.launch {
@@ -71,6 +78,9 @@ class AndroidSourceManager(
                             Injekt.get(),
                             Injekt.get(),
                             Injekt.get(),
+                            // ANZ -->
+                            sourcePreferences.allowLocalSourceHiddenFolders()::get,
+                            // ANZ <--
                         ),
                     ),
                 )
@@ -81,6 +91,18 @@ class AndroidSourceManager(
                     }
                 }
                 sourcesMapFlow.value = mutableMap
+                // ANZ -->
+                if (!_isInitialized.value) { // ANZ
+                    val initialStubs = try {
+                        sourceRepository.subscribeAll().first()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    initialStubs.forEach { stubSourcesMap[it.id] = it }
+                }
+                // ANZ <--
                 _isInitialized.value = true
             }
         }
@@ -88,10 +110,12 @@ class AndroidSourceManager(
         scope.launch {
             sourceRepository.subscribeAll()
                 .collectLatest { sources ->
-                    val mutableMap = stubSourcesMap.toMutableMap()
+                    // ANZ -->
                     sources.forEach {
-                        mutableMap[it.id] = it
+                        // ANZ
+                        stubSourcesMap[it.id] = it
                     }
+                    // ANZ <--
                 }
         }
     }
@@ -104,7 +128,9 @@ class AndroidSourceManager(
         return sourcesMapFlow.value[sourceKey] ?: stubSourcesMap.getOrPut(sourceKey) {
             // Return empty stub immediately to avoid UI thread lag
             scope.launch {
-                createStubSource(sourceKey)
+                // ANZ -->
+                stubSourcesMap[sourceKey] = createStubSource(sourceKey)
+                // ANZ <--
             }
             StubSource(id = sourceKey, lang = "", name = "")
         }

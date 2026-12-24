@@ -16,19 +16,17 @@ import eu.kanade.core.preference.asState
 import eu.kanade.core.util.fastFilterNot
 import eu.kanade.core.util.fastPartition
 import eu.kanade.domain.anime.interactor.UpdateAnime
-import eu.kanade.domain.source.interactor.GetSourcesWithFavoriteCount
-import eu.kanade.domain.track.model.toDomainTrack
-import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.episode.interactor.SetSeenStatus
+import eu.kanade.domain.manga.interactor.GetSortTag
+import eu.kanade.domain.source.interactor.GetSourcesWithFavoriteCount
+import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.presentation.anime.DownloadAction
 import eu.kanade.presentation.components.SEARCH_DEBOUNCE_MILLIS
 import eu.kanade.presentation.library.components.LibraryToolbarTitle
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadCache
-import eu.kanade.tachiyomi.ui.player.loader.EpisodeLoader
-import eu.kanade.tachiyomi.ui.player.loader.HosterLoader
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.track.TrackStatus
 import eu.kanade.tachiyomi.data.track.TrackerManager
@@ -53,7 +51,6 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.runBlocking
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.preference.TriState
@@ -251,19 +248,19 @@ class LibraryScreenModel(
             libraryPreferences.libraryFolders().changes(),
             getCategories.subscribe(),
         ) { folderSet, categories ->
-            val folders = folderSet.mapNotNull { 
+            val folders = folderSet.mapNotNull {
                 val parts = it.split("|")
                 if (parts.size >= 3) {
                     val id = parts[0].toLongOrNull() ?: return@mapNotNull null
                     val categoryName = parts.subList(1, parts.size - 1).joinToString("|")
                     val name = parts.last()
-                    
+
                     val category = categories.find { c -> c.name == categoryName }
                     if (category != null) {
                         tachiyomi.domain.library.model.LibraryFolder(
                             id = id,
                             categoryId = category.id,
-                            name = name
+                            name = name,
                         )
                     } else {
                         // fallback for old format: id|categoryId|name
@@ -272,11 +269,15 @@ class LibraryScreenModel(
                             tachiyomi.domain.library.model.LibraryFolder(
                                 id = id,
                                 categoryId = categoryId,
-                                name = parts[2]
+                                name = parts[2],
                             )
-                        } else null
+                        } else {
+                            null
+                        }
                     }
-                } else null
+                } else {
+                    null
+                }
             }
             folders
         }
@@ -322,7 +323,7 @@ class LibraryScreenModel(
                 ).any { it != TriState.DISABLED } ||
                 // ANZ -->
                 prefs.filterCategories
-                // ANZ <--
+            // ANZ <--
         }
             .distinctUntilChanged()
             .onEach {
@@ -448,7 +449,7 @@ class LibraryScreenModel(
                 filterFnTracking(it) &&
                 // ANZ -->
                 filterFnCategories(it)
-                // ANZ <--
+            // ANZ <--
         }
 
         return this
@@ -461,9 +462,15 @@ class LibraryScreenModel(
         groupSort: LibrarySort? = null,
         loggedInTrackerIds: Set<Long>,
     ): AnimeLibraryMap {
-        val sortAlphabetically: (LibraryItem, LibraryItem) -> Int = { i1, i2 ->
-            i1.libraryAnime.anime.title.lowercase().compareToWithCollator(i2.libraryAnime.anime.title.lowercase())
+        // ANZ -->
+        val listOfTags by lazy {
+            GetSortTag.mapSortTags(libraryPreferences.sortTagsForLibrary().get())
         }
+        val sortAlphabetically: (LibraryItem, LibraryItem) -> Int = { i1, i2 ->
+            // Collator.PRIMARY is already case-insensitive; skip per-comparison lowercase() copies.
+            i1.libraryAnime.anime.title.compareToWithCollator(i2.libraryAnime.anime.title)
+        }
+        // ANZ <--
 
         val defaultTrackerScoreSortValue = -1.0
         val trackerScores by lazy {
@@ -479,12 +486,10 @@ class LibraryScreenModel(
             }
         }
 
-        val keys = this.keys
+        // ANZ -->
         fun LibrarySort.comparator(): Comparator<LibraryItem> = Comparator { i1, i2 ->
-            // SY -->
-            // Use groupSort when provided, otherwise use the sort from the category
-            val sort = groupSort ?: keys.find { it.id == i1.libraryAnime.category }?.sort ?: LibrarySort.default
-            // SY <--
+            val sort = this
+            // ANZ <--
             when (sort.type) {
                 LibrarySort.Type.Alphabetical -> {
                     sortAlphabetically(i1, i2)
@@ -533,6 +538,17 @@ class LibraryScreenModel(
                 LibrarySort.Type.Random -> {
                     error("Why Are We Still Here? Just To Suffer?")
                 }
+                // ANZ -->
+                LibrarySort.Type.TagList -> {
+                    val i1IndexOfTag = listOfTags.indexOfFirst {
+                        i1.libraryAnime.anime.genre?.contains(it) ?: false
+                    }
+                    val i2IndexOfTag = listOfTags.indexOfFirst {
+                        i2.libraryAnime.anime.genre?.contains(it) ?: false
+                    }
+                    i1IndexOfTag.compareTo(i2IndexOfTag)
+                }
+                // ANZ <--
                 else -> {
                     error("Why Are We Still Here? Just To Suffer?")
                 }
@@ -577,6 +593,7 @@ class LibraryScreenModel(
             libraryPreferences.filterCategories().changes(),
             libraryPreferences.filterCategoriesInclude().changes(),
             libraryPreferences.filterCategoriesExclude().changes(),
+            libraryPreferences.unreadBadge().changes(),
             // ANZ <--
             transform = {
                 ItemPreferences(
@@ -600,6 +617,7 @@ class LibraryScreenModel(
                     filterCategories = it[14] as Boolean,
                     includedCategories = (it[15] as Set<*>).mapNotNull { id -> (id as? String)?.toLongOrNull() }.toSet(),
                     excludedCategories = (it[16] as Set<*>).mapNotNull { id -> (id as? String)?.toLongOrNull() }.toSet(),
+                    unreadBadge = it[17] as Boolean,
                     // ANZ <--
                 )
             },
@@ -636,30 +654,43 @@ class LibraryScreenModel(
                 }
             }
 
+            // ANZ -->
+            val sourcesById = sources.associateBy { it.first.id }
             libraryMangaList
-                .map { libraryManga ->
+                .flatMap { libraryManga ->
                     val mangaWithFolder = libraryManga.copy(folderId = folderMap[libraryManga.id])
-                    // Display mode based on user preference: take it from global library setting or category
-                    LibraryItem(
-                        mangaWithFolder,
-                        downloadCount = if (prefs.downloadBadge) {
-                            downloadManager.getDownloadCount(mangaWithFolder.anime).toLong()
-                        } else {
-                            0
-                        },
-                        unseenCount = mangaWithFolder.unseenCount,
-                        isLocal = if (prefs.localBadge) mangaWithFolder.anime.isLocal() else false,
-                        sourceLanguage = if (prefs.languageBadge || prefs.showLanguageIcon) {
-                            sourceManager.getOrStub(mangaWithFolder.anime.source).lang
-                        } else {
-                            ""
-                        },
-                        showSourceIcon = prefs.showSourceIcon,
-                        showLanguageIcon = prefs.showLanguageIcon,
-                        domainSource = sources.find { it.first.id == mangaWithFolder.anime.source }?.first,
-                    )
+                    val downloadCount = if (prefs.downloadBadge) {
+                        downloadManager.getDownloadCount(mangaWithFolder.anime).toLong()
+                    } else {
+                        0
+                    }
+                    val isLocal = if (prefs.localBadge) mangaWithFolder.anime.isLocal() else false
+                    val sourceLanguage = if (prefs.languageBadge || prefs.showLanguageIcon) {
+                        sourceManager.getOrStub(mangaWithFolder.anime.source).lang
+                    } else {
+                        ""
+                    }
+                    val domainSource = sourcesById[mangaWithFolder.anime.source]?.first
+                    // Share the underlying Anime reference across category entries instead of
+                    // duplicating full DB rows per category in libraryView.
+                    mangaWithFolder.categories.map { categoryId ->
+                        LibraryItem(
+                            mangaWithFolder.copy(category = categoryId),
+                            downloadCount = downloadCount,
+                            unseenCount = mangaWithFolder.unseenCount,
+                            isLocal = isLocal,
+                            sourceLanguage = sourceLanguage,
+                            showSourceIcon = prefs.showSourceIcon,
+                            showLanguageIcon = prefs.showLanguageIcon,
+                            // ANZ -->
+                            showUnseenBadge = prefs.unreadBadge,
+                            // ANZ <--
+                            domainSource = domainSource,
+                        )
+                    }
                 }
                 .groupBy { it.libraryAnime.category }
+            // ANZ <--
         }
 
         return combine(getCategories.subscribe(), animelibAnimesFlow) { categories, animelibAnime ->
@@ -766,6 +797,9 @@ class LibraryScreenModel(
             DownloadAction.NEXT_10_EPISODES -> downloadUnseenEpisodes(animes, 10)
             DownloadAction.NEXT_25_EPISODES -> downloadUnseenEpisodes(animes, 25)
             DownloadAction.UNSEEN_EPISODES -> downloadUnseenEpisodes(animes, null)
+            // ANZ -->
+            DownloadAction.BOOKMARKED_EPISODES -> downloadEpisodes(animes, amount = null, onlyUnseen = false) { it.bookmark }
+            // ANZ <--
         }
     }
 
@@ -776,9 +810,23 @@ class LibraryScreenModel(
      * @param amount the amount to queue or null to queue all
      */
     private fun downloadUnseenEpisodes(animes: List<Anime>, amount: Int?) {
+        // ANZ -->
+        downloadEpisodes(animes, amount, onlyUnseen = true) { true }
+    }
+
+    private fun downloadEpisodes(
+        animes: List<Anime>,
+        amount: Int?,
+        onlyUnseen: Boolean,
+        predicate: (Episode) -> Boolean,
+    ) {
+        // ANZ <--
         screenModelScope.launchNonCancellable {
             animes.forEach { anime ->
-                val episodes = getNextEpisodes.await(anime.id)
+                val episodes = getNextEpisodes.await(anime.id, onlyUnseen = onlyUnseen)
+                    // ANZ -->
+                    .filter(predicate)
+                    // ANZ <--
                     .fastFilterNot { episode ->
                         downloadManager.getQueuedDownloadOrNull(episode.id) != null ||
                             downloadManager.isEpisodeDownloaded(
@@ -787,6 +835,9 @@ class LibraryScreenModel(
                                 anime.title,
                                 anime.source,
                                 episodeNumber = episode.episodeNumber,
+                                // ANZ -->
+                                episodeUrl = episode.url,
+                                // ANZ <--
                             )
                     }
                     .let { if (amount != null) it.take(amount) else it }
@@ -886,7 +937,24 @@ class LibraryScreenModel(
                 }
                 updateAnime.awaitAll(toDelete)
 
-
+                // ANZ -->
+                if (trackPreferences.localTrackerEnabled().get() && trackPreferences.autoTrackWhenWatching().get()) { // ANZ
+                    animeToDelete.forEach { anime ->
+                        val tracks = getTracks.await(anime.id)
+                        val localTrack = tracks.find { it.trackerId == TrackerManager.LOCAL }
+                        if (localTrack != null) {
+                            when {
+                                // If never started, delete track
+                                localTrack.lastEpisodeSeen == 0.0 -> deleteTrack.await(anime.id, TrackerManager.LOCAL)
+                                // If already completed, leave it as completed
+                                localTrack.status == eu.kanade.tachiyomi.data.track.local.LocalTracker.COMPLETED -> {}
+                                // Otherwise, mark as dropped (including movies with progress)
+                                else -> insertTrack.await(localTrack.copy(status = eu.kanade.tachiyomi.data.track.local.LocalTracker.DROPPED))
+                            }
+                        }
+                    }
+                }
+                // ANZ <--
             }
 
             if (deleteEpisodes) {
@@ -1119,7 +1187,7 @@ class LibraryScreenModel(
     ): AnimeLibraryMap {
         val context = preferences.context
         val thirtyDaysAgo = System.currentTimeMillis() - (30L * 24 * 60 * 60 * 1000L)
-        
+
         return when (groupType) {
             LibraryGroup.BY_TRACK_STATUS -> {
                 libraryAnime.groupBy { item ->
@@ -1127,9 +1195,9 @@ class LibraryScreenModel(
                         TrackStatus.parseTrackerStatus(track.trackerId, track.status)
                     } ?: TrackStatus.OTHER
 
-                    val isStale = item.libraryAnime.hasStarted && 
-                                 item.libraryAnime.lastSeen < thirtyDaysAgo && 
-                                 item.libraryAnime.unseenCount > 0
+                    val isStale = item.libraryAnime.hasStarted &&
+                        item.libraryAnime.lastSeen < thirtyDaysAgo &&
+                        item.libraryAnime.unseenCount > 0
 
                     val status = when {
                         trackStatus == TrackStatus.WATCHING && isStale && item.libraryAnime.anime.favorite -> TrackStatus.PAUSED
@@ -1301,11 +1369,11 @@ class LibraryScreenModel(
             for (animeId in animeIds) {
                 val anime = getAnime.await(animeId) ?: continue
                 val keyPrefix = "${anime.source}|${anime.url}|"
-                
+
                 // remove existing mapping for this anime
                 val existing = map.find { it.startsWith(keyPrefix) } ?: map.find { it.startsWith("$animeId|") }
                 if (existing != null) map.remove(existing)
-                
+
                 if (folderId != null) {
                     map.add("$keyPrefix$folderId")
                 }
@@ -1337,6 +1405,7 @@ class LibraryScreenModel(
         val filterCategories: Boolean,
         val includedCategories: Set<Long>,
         val excludedCategories: Set<Long>,
+        val unreadBadge: Boolean,
         // ANZ <--
     )
 
@@ -1355,7 +1424,7 @@ class LibraryScreenModel(
         val showEmptyCategoriesSearch: Boolean = true,
         // KMK <--
         // SY -->
-        val groupType: Int = LibraryGroup.BY_DEFAULT,        // SY <--
+        val groupType: Int = LibraryGroup.BY_DEFAULT, // SY <--
         val folders: List<tachiyomi.domain.library.model.LibraryFolder> = emptyList(),
         val openFolderId: Long? = null,
     ) {

@@ -142,6 +142,10 @@ fun ControlsButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    // ANZ -->
+    horizontalSpacing: Dp = MaterialTheme.padding.medium,
+    verticalSpacing: Dp = MaterialTheme.padding.medium,
+    // ANZ <--
     onLongClick: () -> Unit = {},
     color: Color = Color.White,
     liquidGlass: Boolean = false,

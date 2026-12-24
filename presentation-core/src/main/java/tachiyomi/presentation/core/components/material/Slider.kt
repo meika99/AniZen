@@ -6,9 +6,12 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderColors
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import kotlin.math.roundToInt
 
 @Composable
 fun Slider(
@@ -32,17 +35,25 @@ fun Slider(
         SliderDefaults.Track(colors = colors, enabled = enabled, sliderState = sliderState)
     },
 ) {
-    Slider(
-        value = value.toFloat(),
-        onValueChange = { onValueChange(it.toInt()) },
+    // ANZ -->
+    val state = key(steps, valueRange) {
+        rememberSliderState(
+            value = value.toFloat(),
+            steps = steps,
+            trackRange = with(valueRange) { start.toFloat()..endInclusive.toFloat() },
+        )
+    }
+    state.value = value.toFloat()
+    androidx.compose.material3.Slider(
+        state = state,
         modifier = modifier,
         enabled = enabled,
-        valueRange = with(valueRange) { start.toFloat()..endInclusive.toFloat() },
-        steps = steps,
+        onValueChange = { onValueChange(it.roundToInt()) },
         onValueChangeFinished = onValueChangeFinished,
         colors = colors,
         interactionSource = interactionSource,
         thumb = thumb,
         track = track,
     )
+    // ANZ <--
 }

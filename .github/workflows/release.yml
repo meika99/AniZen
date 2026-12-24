@@ -32,7 +32,7 @@ jobs:
       - name: Set up JDK
         uses: actions/setup-java@v4
         with:
-          java-version: 17
+          java-version: 21
           distribution: temurin
 
       - name: Set up Gradle
@@ -52,8 +52,21 @@ jobs:
           git commit -m "chore: bump version to ${{ env.NEW_VN }}"
           git push origin master
 
+      - name: Configure Firebase Telemetry
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "INCLUDE_TELEMETRY=true" >> $GITHUB_ENV
+            echo "Firebase telemetry enabled for release build."
+          else
+            echo "INCLUDE_TELEMETRY=false" >> $GITHUB_ENV
+            echo "GOOGLE_SERVICES_JSON secret not set; building without telemetry."
+          fi
+
       - name: Build Release APK
-        run: ./gradlew assembleRelease -Pinclude-telemetry=false -Penable-updater=true --no-daemon
+        run: ./gradlew assembleRelease -Pinclude-telemetry=${{ env.INCLUDE_TELEMETRY }} -Penable-updater=true --no-daemon
         env:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
@@ -67,7 +80,34 @@ jobs:
             mv "$f" "AniZen-v$VERSION-$f"
           done
 
+      - name: Set Release Changelog (one-time for v1.1.1)
+        if: env.NEW_VN == '1.1.1'
+        run: |
+          cat << 'EOF' >> $GITHUB_ENV
+          CHANGELOG<<CHANGELOG_EOF
+          ### ✨ What's New
+          - Enabled the private extension installer in release builds and optimized extension loading.
+          - Added next-episode preloading with MPV prefetch-playlist, native DASH demuxer hint, sequential hoster resolution, local proxy preload support, and a single on/off preload toggle.
+          - Updated UI with Mihon MaterialSymbols icons, animated navigation icons, 3-line extension items with repo names, extension pills, and updates category filter.
+          - Replaced the Golden theme with the Taison theme and indexed Navigation settings in search.
+          - Completed remaining `extensions-lib` v17 support.
+
+          ### 🛠️ Fixed
+          - Revealed source name by default in the anime detail header (tap to hide).
+          - Preserved the current episode across activity recreation and kept the preloaded next-episode cache intact.
+          - Enqueued episode downloads in ascending order and serialized per-source download video resolution.
+          - Populated MAL genres in tracker autofill.
+          - Prioritized `OpenDocument` over `GetContent` on Android TV for backups and guarded missing all-files storage settings with SAF `<queries>`.
+          - Fixed `BackupEpisode` memo column mapping, `HistoryScreenModel` `UpdateAnime` import, and `PlayerUtils` logging tag.
+
+          ### 🚀 Polished
+          - Aligned browse, migrate, More/About, player controls, timer text, and overflow menu rounding with Mihon/Animiru.
+          - Updated Stats profile header, History favorite icon, episode download/mark-previous icons, and Extensions/BrowseSource overflow icons.
+          CHANGELOG_EOF
+          EOF
+
       - name: Generate Detailed Context for AI
+        if: env.NEW_VN != '1.1.1'
         run: |
           # Get the previous tag
           PREV_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
@@ -88,6 +128,7 @@ jobs:
           git diff -U1 $RANGE | head -n 200 > .github/ai/diff.txt
 
       - name: Format Changelog with Gemini AI
+        if: env.NEW_VN != '1.1.1'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
@@ -120,21 +161,23 @@ jobs:
               generationConfig: {temperature: 0.7, maxOutputTokens: 1024}
             }')
           
-          echo "Requesting AI summary from Gemini (gemini-flash-latest)..."
-          RESPONSE=$(curl -s -X POST "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=$GEMINI_API_KEY" \
-            -H "Content-Type: application/json" \
-            -d "$PAYLOAD")
-          
-          SUMMARY=$(echo "$RESPONSE" | jq -r '.candidates[0].content.parts[0].text // empty')
-          
-          # Fallback to gemini-flash-lite-latest if primary fails or is empty
-          if [ -z "$SUMMARY" ] || [ "$SUMMARY" == "null" ]; then
-            echo "Primary model failed or empty. Requesting fallback from Gemini (gemini-flash-lite-latest)..."
-            RESPONSE=$(curl -s -X POST "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=$GEMINI_API_KEY" \
+          MODELS=("gemini-4-hydrogen" "gemini-2.5-flash" "gemini-2.5-flash-lite" "gemini-3.5-flash-lite" "gemini-flash-latest" "gemini-flash-lite-latest")
+          SUMMARY=""
+          for MODEL in "${MODELS[@]}"; do
+            echo "Requesting AI summary from Gemini ($MODEL)..."
+            RESPONSE=$(curl --max-time 20 -s -X POST "https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=$GEMINI_API_KEY" \
               -H "Content-Type: application/json" \
-              -d "$PAYLOAD")
-            SUMMARY=$(echo "$RESPONSE" | jq -r '.candidates[0].content.parts[0].text // empty')
-          fi
+              -d "$PAYLOAD" || true)
+            
+            PARSED=$(echo "$RESPONSE" | jq -r '.candidates[0].content.parts[0].text // empty' 2>/dev/null || true)
+            if [ -n "$PARSED" ] && [ "$PARSED" != "null" ]; then
+              SUMMARY="$PARSED"
+              echo "Successfully generated changelog using $MODEL."
+              break
+            else
+              echo "Model $MODEL failed or timed out. Trying next fallback..."
+            fi
+          done
           
           if [ -z "$SUMMARY" ] || [ "$SUMMARY" == "null" ]; then
             SUMMARY="We've made some secret improvements under the hood to make your experience better! ✨"
@@ -164,7 +207,7 @@ jobs:
       - name: Send Announcement to Discord
         if: success()
         env:
-          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_RELEASE_WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
         run: |
           # Define clean links for Markdown
           RELEASE_URL="https://github.com/salmanbappi/AniZen/releases/tag/v${{ env.NEW_VN }}"
@@ -192,7 +235,7 @@ jobs:
               }]
             }')
           
-          curl -X POST -H "Authorization: Bot $DISCORD_BOT_TOKEN" \
+          curl -f -X POST \
                -H "Content-Type: application/json" \
                -d "$PAYLOAD" \
-               https://discord.com/api/v10/channels/1482254131417845821/messages
+               "$DISCORD_RELEASE_WEBHOOK"

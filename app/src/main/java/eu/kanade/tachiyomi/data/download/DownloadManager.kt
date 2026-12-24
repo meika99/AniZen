@@ -1,10 +1,16 @@
 package eu.kanade.tachiyomi.data.download
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
+import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.util.size
+import eu.kanade.tachiyomi.util.system.activeNetworkState
+import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.drop
@@ -13,7 +19,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.runBlocking
 import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.storage.nameWithoutExtension
@@ -26,13 +31,15 @@ import tachiyomi.domain.episode.model.Episode
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.storage.service.StorageManager
 import tachiyomi.i18n.MR
-import tachiyomi.source.localanime.LocalAnimeSource
+import tachiyomi.i18n.ank.AMR
 import tachiyomi.source.localanime.io.Archive
 import tachiyomi.source.localanime.io.LocalAnimeSourceFileSystem
 import tachiyomi.source.localanime.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * This class is used to manage episode downloads in the application. It must be instantiated once
@@ -54,6 +61,10 @@ class DownloadManager(
      * Downloader whose only task is to download episodes.
      */
     private val downloader = Downloader(context, provider, cache, sourceManager)
+
+    // ANZ -->
+    val generationTracker = DownloadGenerationTracker()
+    // ANZ <--
 
     val isRunning: Boolean
         get() = downloader.isRunning
@@ -83,7 +94,12 @@ class DownloadManager(
     /**
      * Tells the downloader to begin downloads.
      */
-    fun startDownloads() {
+    // ANZ -->
+    fun startDownloads(showNetworkWarning: Boolean = true) {
+        if (showNetworkWarning && queueState.value.isNotEmpty()) {
+            warnIfWifiOnlyOnMobile()
+        }
+        // ANZ <--
         if (DownloadJob.isRunning(context)) {
             downloader.start()
         } else {
@@ -91,10 +107,25 @@ class DownloadManager(
         }
     }
 
+    // ANZ -->
+    private fun warnIfWifiOnlyOnMobile() {
+        if (!downloadPreferences.downloadOnlyOverWifi().get()) return
+        val state = context.activeNetworkState()
+        if (state.isOnline && !state.isWifi) {
+            Handler(Looper.getMainLooper()).post {
+                context.toast(AMR.strings.download_wifi_only_queued_toast, Toast.LENGTH_LONG)
+            }
+        }
+    }
+    // ANZ <--
+
     /**
      * Tells the downloader to pause downloads.
      */
     fun pauseDownloads() {
+        // ANZ -->
+        generationTracker.invalidateAll()
+        // ANZ <--
         downloader.pause()
     }
 
@@ -102,6 +133,9 @@ class DownloadManager(
      * Empties the download queue.
      */
     fun clearQueue() {
+        // ANZ -->
+        generationTracker.invalidateAll()
+        // ANZ <--
         downloader.clearQueue()
         downloader.stop()
     }
@@ -117,21 +151,29 @@ class DownloadManager(
     }
 
     fun startDownloadNow(episodeId: Long) {
+        // ANZ -->
         val existingDownload = getQueuedDownloadOrNull(episodeId)
         if (existingDownload != null) {
             existingDownload.status = Download.State.QUEUE
-            val list = queueState.value.toMutableList()
-            list.remove(existingDownload)
-            list.add(0, existingDownload)
-            reorderQueue(list)
+            val remaining = queueState.value.filterNot { it.episode.id == episodeId }
+            reorderQueue(listOf(existingDownload) + remaining)
+            startDownloads()
         } else {
-            val newDownload = runBlocking { Download.fromEpisodeId(episodeId) } ?: return
-            newDownload.status = Download.State.QUEUE
-            val list = queueState.value.toMutableList()
-            list.add(0, newDownload)
-            reorderQueue(list)
+            launchIO {
+                val current = getQueuedDownloadOrNull(episodeId)
+                if (current != null) {
+                    current.status = Download.State.QUEUE
+                    val remaining = queueState.value.filterNot { it.episode.id == episodeId }
+                    reorderQueue(listOf(current) + remaining)
+                    startDownloads()
+                    return@launchIO
+                }
+                val newDownload = Download.fromEpisodeId(episodeId) ?: return@launchIO
+                newDownload.status = Download.State.QUEUE
+                addDownloadsToStartOfQueue(listOf(newDownload))
+            }
         }
-        startDownloads()
+        // ANZ <--
     }
 
     /**
@@ -140,7 +182,14 @@ class DownloadManager(
      * @param downloads value to set the download queue to
      */
     fun reorderQueue(downloads: List<Download>) {
-        downloader.updateQueue(downloads)
+        // ANZ -->
+        val deduped = downloads.distinctBy { it.episode.id }
+        deduped.forEachIndexed { index, download ->
+            download.queueOrder = index
+        }
+        generationTracker.invalidateAll()
+        downloader.updateQueue(deduped)
+        // ANZ <--
     }
 
     /**
@@ -160,6 +209,11 @@ class DownloadManager(
     ) {
         // AM (FILLERMARK) -->
         val filteredEpisodes = getEpisodesToDownload(episodes)
+        // ANZ -->
+        if (autoStart && filteredEpisodes.isNotEmpty()) {
+            warnIfWifiOnlyOnMobile()
+        }
+        // ANZ <--
         downloader.queueEpisodes(anime, filteredEpisodes, autoStart, alt, video)
         // <-- AM (FILLERMARK)
     }
@@ -171,11 +225,16 @@ class DownloadManager(
      */
     fun addDownloadsToStartOfQueue(downloads: List<Download>) {
         if (downloads.isEmpty()) return
-        queueState.value.toMutableList().apply {
-            addAll(0, downloads)
-            reorderQueue(this)
+        // ANZ -->
+        val incomingById = LinkedHashMap<Long, Download>(downloads.size)
+        downloads.forEach { download ->
+            download.status = Download.State.QUEUE
+            incomingById.putIfAbsent(download.episode.id, download)
         }
-        if (!DownloadJob.isRunning(context)) startDownloads()
+        val remaining = queueState.value.filterNot { it.episode.id in incomingById }
+        reorderQueue(incomingById.values.toList() + remaining)
+        startDownloads()
+        // ANZ <--
     }
 
     /**
@@ -188,20 +247,29 @@ class DownloadManager(
      */
     fun buildVideo(source: Source, anime: Anime, episode: Episode): Video {
         val episodeDir =
-            provider.findEpisodeDir(episode.name, episode.scanlator, if (source.isLocal()) anime.url else anime.ogTitle, source, episode.episodeNumber)
+            // ANZ -->
+            provider.findEpisodeDir(
+                episode.name,
+                episode.scanlator,
+                if (source.isLocal()) anime.url else anime.ogTitle,
+                source,
+                episode.episodeNumber,
+                episode.url,
+            )
+        // ANZ <--
 
-        val files = if (source.isLocal() && episodeDir?.isFile == true) {
+        // ANZ -->
+        val files = if (episodeDir?.isFile == true) { // ANZ
             listOf(episodeDir)
         } else {
             episodeDir?.listFiles().orEmpty()
-                .filter {
-                    val type = it.type.orEmpty().lowercase()
-                    val name = it.name.orEmpty().lowercase()
-                    "video" in type || name.endsWith(".mp4") || name.endsWith(".mkv")
-                }
+                .filter { it.isPlayableVideoFile() }
+                .sortedByDescending { it.length() }
         }
+        // ANZ <--
 
-        if (files.isEmpty()) {            throw Exception(context.stringResource(MR.strings.video_list_empty_error))
+        if (files.isEmpty()) {
+            throw Exception(context.stringResource(MR.strings.video_list_empty_error))
         }
 
         val file = files[0]
@@ -245,10 +313,15 @@ class DownloadManager(
         sourceId: Long,
         skipCache: Boolean = false,
         episodeNumber: Double = -1.0,
+        // ANZ -->
+        episodeUrl: String? = null,
+        // ANZ <--
     ): Boolean {
         val source = sourceManager.getOrStub(sourceId)
         if (source.isLocal() || skipCache) {
-            return provider.findEpisodeDir(episodeName, episodeScanlator, animeTitle, source, episodeNumber) != null
+            // ANZ -->
+            return provider.findEpisodeDir(episodeName, episodeScanlator, animeTitle, source, episodeNumber, episodeUrl) != null
+            // ANZ <--
         }
         return cache.isEpisodeDownloaded(
             episodeName,
@@ -257,6 +330,9 @@ class DownloadManager(
             sourceId,
             skipCache,
             episodeNumber,
+            // ANZ -->
+            episodeUrl,
+            // ANZ <--
         )
     }
 
@@ -307,7 +383,10 @@ class DownloadManager(
     }
 
     fun cancelQueuedDownloads(downloads: List<Download>) {
+        // ANZ -->
+        if (downloads.isEmpty()) return
         removeFromDownloadQueue(downloads.map { it.episode })
+        // ANZ <--
     }
 
     /**
@@ -331,15 +410,16 @@ class DownloadManager(
                 source,
             )
             episodeDirs.forEach { it.delete() }
+            // ANZ -->
+            filteredEpisodes.forEach { episode ->
+                val tmpDirName = provider.getEpisodeDirName(episode.name, episode.scanlator, episode.url) + Downloader.TMP_DIR_SUFFIX
+                animeDir?.findFile(tmpDirName)?.delete()
+            }
+            // ANZ <--
             cache.removeEpisodes(filteredEpisodes, anime)
 
             if (source.isLocal()) {
                 deleteEpisodes.await(filteredEpisodes.map { it.id })
-            }
-
-            // Delete anime directory if empty
-            if (animeDir?.listFiles()?.isEmpty() == true) {
-                deleteAnime(anime, source, removeQueued = false)
             }
 
             // KMK -->
@@ -347,7 +427,7 @@ class DownloadManager(
             val sandboxRoot = context.getExternalFilesDir("downloads")
             if (sandboxRoot != null && sandboxRoot.exists()) {
                 filteredEpisodes.forEach { episode ->
-                    val episodeDirname = provider.getEpisodeDirName(episode.name, episode.scanlator)
+                    val episodeDirname = provider.getEpisodeDirName(episode.name, episode.scanlator, episode.url)
                     File(sandboxRoot, episodeDirname).deleteRecursively()
                 }
             }
@@ -370,7 +450,22 @@ class DownloadManager(
     fun deleteAnime(anime: Anime, source: Source, removeQueued: Boolean = true) {
         launchIO {
             if (removeQueued) {
+                // ANZ -->
+                val queuedEpisodes = queueState.value
+                    .filter { it.anime.id == anime.id }
+                    .map { it.episode }
+                queuedEpisodes.forEach { generationTracker.invalidate(it.id) }
+                // ANZ <--
                 downloader.removeFromQueue(anime)
+                // ANZ -->
+                val sandboxRoot = context.getExternalFilesDir("downloads")
+                if (sandboxRoot != null && sandboxRoot.exists()) {
+                    queuedEpisodes.forEach { episode ->
+                        val episodeDirname = provider.getEpisodeDirName(episode.name, episode.scanlator, episode.url)
+                        File(sandboxRoot, episodeDirname).deleteRecursively()
+                    }
+                }
+                // ANZ <--
             }
             provider.findAnimeDir(anime.ogTitle, source)?.delete()
             cache.removeAnime(anime)
@@ -397,6 +492,9 @@ class DownloadManager(
     }
 
     private fun removeFromDownloadQueue(episodes: List<Episode>) {
+        // ANZ -->
+        episodes.forEach { generationTracker.invalidate(it.id) }
+        // ANZ <--
         downloader.removeFromQueue(episodes)
     }
 
@@ -456,7 +554,9 @@ class DownloadManager(
      * @param newEpisode the target episode with the new name.
      */
     suspend fun renameEpisode(source: Source, anime: Anime, oldEpisode: Episode, newEpisode: Episode) {
-        val oldNames = provider.getValidEpisodeDirNames(oldEpisode.name, oldEpisode.scanlator)
+        // ANZ -->
+        val oldNames = provider.getValidEpisodeDirNames(oldEpisode.name, oldEpisode.scanlator, oldEpisode.url)
+        // ANZ <--
         val animeDir = provider.getAnimeDir(anime.ogTitle, source)
 
         // Assume there's only 1 version of the episode name formats present
@@ -464,7 +564,9 @@ class DownloadManager(
             .mapNotNull { animeDir.findFile(it) }
             .firstOrNull()
 
-        val newName = provider.getEpisodeDirName(newEpisode.name, newEpisode.scanlator)
+        // ANZ -->
+        val newName = provider.getEpisodeDirName(newEpisode.name, newEpisode.scanlator, newEpisode.url)
+        // ANZ <--
 
         if (oldFolder?.name == newName) return
 
@@ -496,6 +598,54 @@ class DownloadManager(
             filteredCategoryAnime
         }
     }
+
+    // ANZ -->
+    fun getAnimeFolders(source: Source): List<UniFile> {
+        return provider.findSourceDir(source)?.listFiles()?.toList().orEmpty()
+    }
+
+    suspend fun cleanupEpisodes(
+        allEpisodes: List<Episode>,
+        anime: Anime,
+        source: Source,
+        removeSeen: Boolean,
+        removeNonFavorite: Boolean,
+    ): Int {
+        var cleaned = 0
+
+        if (removeNonFavorite && !anime.favorite) {
+            val animeFolder = provider.findAnimeDir(anime.ogTitle, source) ?: return 0
+            cleaned += 1 + animeFolder.listFiles().orEmpty().size
+            animeFolder.delete()
+            cache.removeAnime(anime)
+            return cleaned
+        }
+
+        val filesWithNoEpisode = provider.findUnmatchedEpisodeDirs(allEpisodes, anime, source)
+        cleaned += filesWithNoEpisode.size
+        cache.removeFolders(filesWithNoEpisode.mapNotNull { it.name }, anime)
+        filesWithNoEpisode.forEach { it.delete() }
+
+        if (removeSeen) {
+            val seenEpisodes = allEpisodes.filter { it.seen }
+            val seenDirs = provider.findEpisodeDirs(seenEpisodes, anime, source)
+            seenDirs.second.forEach { it.delete() }
+            cleaned += seenDirs.second.size
+            cache.removeEpisodes(seenEpisodes, anime)
+        }
+
+        if (cache.getDownloadCount(anime) == 0) {
+            val animeFolder = provider.findAnimeDir(anime.ogTitle, source)
+            if (animeFolder != null) {
+                cleaned += 1 + animeFolder.listFiles().orEmpty().size
+                animeFolder.delete()
+                cache.removeAnime(anime)
+            }
+        }
+
+        return cleaned
+    }
+    // ANZ <--
 
     // AM (FILLERMARK) -->
     private fun getEpisodesToDownload(episodes: List<Episode>): List<Episode> {
@@ -539,7 +689,7 @@ class DownloadManager(
                             } else {
                                 kotlinx.coroutines.flow.emptyFlow()
                             }
-                        }
+                        },
                     )
                 }
                 .merge()
@@ -551,3 +701,41 @@ class DownloadManager(
             )
         }
 }
+
+// ANZ -->
+/**
+ * Tracks monotonic generation tokens for queued/active episodes so stale coroutine cleanup
+ * cannot remove or mutate a newer job for the same episode.
+ */
+class DownloadGenerationTracker {
+    private val queueGenerationCounter = AtomicLong(0L)
+    private val episodeTokenCounter = AtomicLong(0L)
+    private val activeEpisodes = ConcurrentHashMap<Long, Long>()
+
+    val queueGeneration: Long
+        get() = queueGenerationCounter.get()
+
+    fun acquire(episodeId: Long): Long {
+        val token = episodeTokenCounter.incrementAndGet()
+        activeEpisodes[episodeId] = token
+        return token
+    }
+
+    fun isCurrent(episodeId: Long, generation: Long): Boolean {
+        return activeEpisodes[episodeId] == generation
+    }
+
+    fun release(episodeId: Long, generation: Long): Boolean {
+        return activeEpisodes.remove(episodeId, generation)
+    }
+
+    fun invalidate(episodeId: Long) {
+        activeEpisodes.remove(episodeId)
+    }
+
+    fun invalidateAll(): Long {
+        activeEpisodes.clear()
+        return queueGenerationCounter.incrementAndGet()
+    }
+}
+// ANZ <--

@@ -3,8 +3,11 @@ package eu.kanade.tachiyomi.data.download
 import android.content.Context
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.util.lang.Hash
 import eu.kanade.tachiyomi.util.size
 import eu.kanade.tachiyomi.util.storage.DiskUtil
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.storage.displayablePath
@@ -12,6 +15,7 @@ import tachiyomi.core.common.storage.nameWithoutExtension
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.anime.model.Anime
 import tachiyomi.domain.episode.model.Episode
+import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.storage.service.StorageManager
 import tachiyomi.i18n.MR
 import tachiyomi.source.localanime.io.Archive
@@ -19,9 +23,6 @@ import tachiyomi.source.localanime.io.LocalAnimeSourceFileSystem
 import tachiyomi.source.localanime.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 /**
  * This class is used to provide the directories where the downloads should be saved.
@@ -35,6 +36,9 @@ class DownloadProvider(
     // AM (FILE_SIZE) -->
     private val localFileSystem: LocalAnimeSourceFileSystem = Injekt.get(),
     // <-- AM (FILE_SIZE)
+    // ANZ -->
+    private val libraryPreferences: LibraryPreferences = Injekt.get(),
+    // ANZ <--
 ) {
 
     private val downloadsDir: UniFile?
@@ -51,10 +55,10 @@ class DownloadProvider(
      */
     suspend fun getAnimeDir(animeTitle: String, source: Source): UniFile {
         val cacheKey = "${source.id}_$animeTitle"
-        animeDirCache.get(cacheKey)?.let { 
-            if (it.exists()) return it else animeDirCache.remove(cacheKey) 
+        animeDirCache.get(cacheKey)?.let {
+            if (it.exists()) return it else animeDirCache.remove(cacheKey)
         }
-        
+
         try {
             return dirMutex.withLock {
                 val dir = downloadsDir!!
@@ -126,6 +130,9 @@ class DownloadProvider(
         animeTitle: String,
         source: Source,
         episodeNumber: Double = -1.0,
+        // ANZ -->
+        episodeUrl: String? = null,
+        // ANZ <--
     ): UniFile? {
         val animeDir = findAnimeDir(animeTitle, source)
         if (source.isLocal()) {
@@ -137,9 +144,11 @@ class DownloadProvider(
                 ?: videos.singleOrNull()?.takeIf { episodeName.isBlank() }
             // ANZ <--
         }
-        val exact = getValidEpisodeDirNames(episodeName, episodeScanlator).asSequence()
+        // ANZ -->
+        val exact = getCandidateEpisodeNames(episodeName, episodeScanlator, episodeUrl) // ANZ
             .mapNotNull { animeDir?.findFile(it) }
             .firstOrNull { it.hasPlayableVideo() }
+        // ANZ <--
         if (exact != null) return exact
 
         if (episodeNumber >= 0.0 && animeDir != null) {
@@ -162,26 +171,28 @@ class DownloadProvider(
      */
     fun findEpisodeDirs(episodes: List<Episode>, anime: Anime, source: Source): Pair<UniFile?, List<UniFile>> {
         val animeDir = findAnimeDir(if (source.isLocal()) anime.url else anime.ogTitle, source)
+            ?: return null to emptyList()
+        val allFiles = animeDir.listFiles().orEmpty()
+        val filesByName = allFiles.associateBy { it.name }
+
         if (source.isLocal()) {
-            val files = animeDir?.listFiles().orEmpty()
             return animeDir to episodes.mapNotNull { episode ->
                 // Try finding by URL filename first
                 val filenameFromUrl = episode.url.split('/', limit = 2).lastOrNull()
-                val fileByUrl = filenameFromUrl?.let { animeDir?.findFile(it) }
+                val fileByUrl = filenameFromUrl?.let { filesByName[it] }
 
                 // Fallback to finding by name without extension
                 // ANZ -->
                 fileByUrl?.takeIf { Archive.isSupported(it) }
-                    ?: files.find { Archive.isSupported(it) && it.nameWithoutExtension == episode.name }
+                    ?: allFiles.find { Archive.isSupported(it) && it.nameWithoutExtension == episode.name }
                 // ANZ <--
             }
         }
-        if (animeDir == null) return null to emptyList()
-        val allFiles = animeDir.listFiles().orEmpty()
         return animeDir to episodes.mapNotNull { episode ->
-            val exact = getValidEpisodeDirNames(episode.name, episode.scanlator).asSequence()
-                .mapNotNull { animeDir.findFile(it) }
-                .firstOrNull()
+            // ANZ -->
+            val exact = getCandidateEpisodeNames(episode.name, episode.scanlator, episode.url) // ANZ
+                .firstNotNullOfOrNull { filesByName[it] }
+            // ANZ <--
             if (exact != null) return@mapNotNull exact
 
             if (episode.isRecognizedNumber) {
@@ -201,7 +212,12 @@ class DownloadProvider(
      * @param source the source to query.
      */
     fun getSourceDirName(source: Source): String {
-        return DiskUtil.buildValidFilename(source.toString())
+        // ANZ -->
+        return DiskUtil.buildValidFilename(
+            source.toString(),
+            disallowNonAscii = libraryPreferences.disallowNonAsciiFilenames().get(),
+        )
+        // ANZ <--
     }
 
     /**
@@ -210,7 +226,12 @@ class DownloadProvider(
      * @param animeTitle the title of the anime to query.
      */
     fun getAnimeDirName(animeTitle: String): String {
-        return DiskUtil.buildValidFilename(animeTitle)
+        // ANZ -->
+        return DiskUtil.buildValidFilename(
+            animeTitle,
+            disallowNonAscii = libraryPreferences.disallowNonAsciiFilenames().get(),
+        )
+        // ANZ <--
     }
 
     /**
@@ -219,15 +240,25 @@ class DownloadProvider(
      * @param episodeName the name of the episode to query.
      * @param episodeScanlator scanlator of the episode to query
      */
-    fun getEpisodeDirName(episodeName: String, episodeScanlator: String?): String {
+    // ANZ -->
+    fun getEpisodeDirName(
+        episodeName: String,
+        episodeScanlator: String?,
+        episodeUrl: String? = null,
+        disallowNonAsciiFilenames: Boolean = libraryPreferences.disallowNonAsciiFilenames().get(),
+        enableEpisodeNameHash: Boolean = libraryPreferences.enableEpisodeNameHash().get(),
+    ): String {
         val newEpisodeName = sanitizeEpisodeName(episodeName)
-        return DiskUtil.buildValidFilename(
-            when {
-                !episodeScanlator.isNullOrBlank() -> "${episodeScanlator}_$newEpisodeName"
-                else -> newEpisodeName
-            },
-        )
+        val rawName = when {
+            !episodeScanlator.isNullOrBlank() -> "${episodeScanlator}_$newEpisodeName"
+            else -> newEpisodeName
+        }
+        val safeUrl = episodeUrl?.takeIf { enableEpisodeNameHash && it.isNotEmpty() }
+        val maxBytes = if (safeUrl != null) DiskUtil.MAX_FILE_NAME_BYTES - 11 else DiskUtil.MAX_FILE_NAME_BYTES
+        val baseName = DiskUtil.buildValidFilename(rawName, maxBytes, disallowNonAsciiFilenames)
+        return if (safeUrl != null) "${baseName}_${Hash.md5(safeUrl).take(6)}" else baseName
     }
+    // ANZ <--
 
     /**
      * Return the new name for the episode (in case it's empty or blank)
@@ -266,11 +297,65 @@ class DownloadProvider(
      * @param episodeName the name of the episode to query.
      * @param episodeScanlator scanlator of the episode to query
      */
-    fun getValidEpisodeDirNames(episodeName: String, episodeScanlator: String?): List<String> {
-        val episodeDirName = getEpisodeDirName(episodeName, episodeScanlator)
+    // ANZ -->
+    fun getValidEpisodeDirNames(
+        episodeName: String,
+        episodeScanlator: String?,
+        episodeUrl: String? = null,
+    ): List<String> {
+        val current = getEpisodeDirName(episodeName, episodeScanlator, episodeUrl)
         val oldEpisodeDirName = getOldEpisodeDirName(episodeName, episodeScanlator)
-        return listOf(episodeDirName, oldEpisodeDirName)
+        val names = buildList {
+            add(current)
+            if (!episodeUrl.isNullOrEmpty()) {
+                for (disallowNonAscii in listOf(false, true)) {
+                    for (enableHash in listOf(false, true)) {
+                        add(getEpisodeDirName(episodeName, episodeScanlator, episodeUrl, disallowNonAscii, enableHash))
+                    }
+                }
+            } else {
+                add(getEpisodeDirName(episodeName, episodeScanlator, null, disallowNonAsciiFilenames = false, enableEpisodeNameHash = false))
+                add(getEpisodeDirName(episodeName, episodeScanlator, null, disallowNonAsciiFilenames = true, enableEpisodeNameHash = false))
+            }
+            add(oldEpisodeDirName)
+        }
+        return names.distinct()
     }
+
+    private fun getCandidateEpisodeNames(
+        episodeName: String,
+        episodeScanlator: String?,
+        episodeUrl: String? = null,
+    ): Sequence<String> {
+        return getValidEpisodeDirNames(episodeName, episodeScanlator, episodeUrl)
+            .asSequence()
+            .distinct() // ANZ
+            .flatMap { name ->
+                sequenceOf(name) + STRICT_VIDEO_EXTENSIONS.asSequence().map { ext -> "$name.$ext" }
+            }
+    }
+    // ANZ <--
+
+    // ANZ -->
+    fun findUnmatchedEpisodeDirs(
+        episodes: List<Episode>,
+        anime: Anime,
+        source: Source,
+    ): List<UniFile> {
+        val animeDir = findAnimeDir(anime.ogTitle, source) ?: return emptyList()
+        val validNames = episodes
+            .flatMap { ep ->
+                getValidEpisodeDirNames(ep.name, ep.scanlator, ep.url).flatMap { base ->
+                    sequenceOf(base) + STRICT_VIDEO_EXTENSIONS.asSequence().map { ext -> "$base.$ext" }
+                }
+            }
+            .toHashSet()
+        return animeDir.listFiles().orEmpty().filter { file ->
+            val name = file.name ?: return@filter false
+            name.endsWith(Downloader.TMP_DIR_SUFFIX) || name !in validNames
+        }
+    }
+    // ANZ <--
 
     // AM (FILE_SIZE) -->
     /**
@@ -295,7 +380,9 @@ class DownloadProvider(
             val (animeDirName, episodeDirName) = episodeUrl?.split('/', limit = 2) ?: return null
             localFileSystem.getBaseDirectory()?.findFile(animeDirName)?.findFile(episodeDirName)?.size()
         } else {
-            findEpisodeDir(episodeName, episodeScanlator, animeTitle, source, episodeNumber)?.size()
+            // ANZ -->
+            findEpisodeDir(episodeName, episodeScanlator, animeTitle, source, episodeNumber, episodeUrl)?.size()
+            // ANZ <--
         }
     }
     // <-- AM (FILE_SIZE)

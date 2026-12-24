@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.anime.track
 
 import android.app.Application
 import android.content.Context
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,9 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
@@ -29,8 +30,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.core.model.ScreenModel
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.rememberScreenModel
@@ -41,6 +44,7 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.domain.track.interactor.RefreshTracks
 import eu.kanade.domain.track.model.toDbTrack
+import eu.kanade.domain.track.model.toDomainTrack
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.track.TrackDateSelector
 import eu.kanade.presentation.track.TrackInfoDialogHome
@@ -67,6 +71,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import logcat.LogPriority
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.Delete
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.core.common.util.lang.withIOContext
@@ -77,7 +83,6 @@ import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.DeleteTrack
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.InsertTrack
-import eu.kanade.domain.track.model.toDomainTrack
 import tachiyomi.domain.track.model.Track
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.LabeledCheckbox
@@ -91,11 +96,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 import tachiyomi.domain.track.model.Track as DbAnimeTrack
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.ui.unit.dp
 
 data class TrackInfoDialogHomeScreen(
     private val animeId: Long,
@@ -163,6 +163,10 @@ data class TrackInfoDialogHomeScreen(
             onNewSearch = {
                 if (it.tracker is EnhancedTracker) {
                     screenModel.registerEnhancedTracking(it)
+                    // ANZ -->
+                } else if (it.tracker.id == TrackerManager.LOCAL) {
+                    screenModel.registerLocalTracking()
+                    // ANZ <--
                 } else {
                     navigator.push(
                         TrackServiceSearchScreen(
@@ -244,7 +248,28 @@ data class TrackInfoDialogHomeScreen(
             }
         }
 
-
+        // ANZ -->
+        fun registerLocalTracking() { // ANZ
+            if (!Injekt.get<eu.kanade.domain.track.service.TrackPreferences>().localTrackerEnabled().get()) return
+            screenModelScope.launchNonCancellable {
+                val anime = Injekt.get<GetAnime>().await(animeId) ?: return@launchNonCancellable
+                val episodes = Injekt.get<tachiyomi.domain.episode.interactor.GetEpisodesByAnimeId>().await(animeId)
+                val seenCount = episodes.count { it.seen }
+                val dbTrack = eu.kanade.tachiyomi.data.database.models.Track.create(TrackerManager.LOCAL).apply {
+                    this.anime_id = anime.id
+                    this.title = anime.title
+                    this.last_episode_seen = seenCount.toDouble()
+                    this.total_episodes = episodes.size.toLong()
+                    this.status = when {
+                        episodes.isNotEmpty() && (seenCount == episodes.size) -> eu.kanade.tachiyomi.data.track.local.LocalTracker.COMPLETED
+                        seenCount > 0 -> eu.kanade.tachiyomi.data.track.local.LocalTracker.WATCHING
+                        else -> eu.kanade.tachiyomi.data.track.local.LocalTracker.PLAN_TO_WATCH
+                    }
+                }
+                Injekt.get<InsertTrack>().await(dbTrack.toDomainTrack(idRequired = false)!!)
+            }
+        }
+        // ANZ <--
 
         private suspend fun refreshTrackers() {
             val refreshTracks = Injekt.get<RefreshTracks>()
@@ -611,7 +636,7 @@ private data class TrackDateRemoverScreen(
             modifier = Modifier.windowInsetsPadding(WindowInsets.systemBars),
             icon = {
                 Icon(
-                    imageVector = Icons.Default.Delete,
+                    imageVector = MaterialSymbols.Rounded.Delete,
                     contentDescription = null,
                 )
             },
@@ -755,7 +780,7 @@ data class TrackServiceSearchScreen(
                 },
                 onDismissRequest = {
                     showSeasonDialog = false
-                }
+                },
             )
         }
     }
@@ -834,7 +859,7 @@ private data class TrackerAnimeRemoveScreen(
             modifier = Modifier.windowInsetsPadding(WindowInsets.systemBars),
             icon = {
                 Icon(
-                    imageVector = Icons.Default.Delete,
+                    imageVector = MaterialSymbols.Rounded.Delete,
                     contentDescription = null,
                 )
             },
@@ -981,6 +1006,6 @@ private fun TraktSeasonPickerDialog(
                 if (state.canScrollBackward) androidx.compose.material3.HorizontalDivider(modifier = Modifier.align(Alignment.TopCenter))
                 if (state.canScrollForward) androidx.compose.material3.HorizontalDivider(modifier = Modifier.align(Alignment.BottomCenter))
             }
-        }
+        },
     )
 }

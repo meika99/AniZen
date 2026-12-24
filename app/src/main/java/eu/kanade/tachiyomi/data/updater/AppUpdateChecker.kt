@@ -3,7 +3,6 @@ package eu.kanade.tachiyomi.data.updater
 import android.content.Context
 import android.os.Build
 import eu.kanade.tachiyomi.BuildConfig
-import eu.kanade.tachiyomi.util.system.isInstalledFromFDroid
 import eu.kanade.tachiyomi.util.system.isPreviewBuildType
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.UnsortedPreferences
@@ -23,11 +22,18 @@ class AppUpdateChecker(
 
     // KMK -->
     private val preferences by lazy { Injekt.get<UnsortedPreferences>() }
+
     // KMK <--
+    // ANZ -->
+    private val basePreferences by lazy { Injekt.get<eu.kanade.domain.base.BasePreferences>() }
+    // ANZ <--
 
     suspend fun checkForUpdate(
         context: Context,
         forceCheck: Boolean = false,
+        // ANZ -->
+        notify: Boolean = true,
+        // ANZ <--
         // KMK -->
         autoUpdate: Boolean = AppUpdatePolicy.DISABLE_AUTO_DOWNLOAD !in preferences.appShouldAutoUpdate().get(),
         // KMK <--
@@ -44,8 +50,13 @@ class AppUpdateChecker(
                 ),
             )
 
+            // ANZ -->
+            val isSkipped = result is GetApplicationRelease.Result.NewUpdate &&
+                result.release.version == basePreferences.skippedAppUpdate().get()
+            // ANZ <--
+
             // KMK -->
-            if (!peekIntoPreview) {
+            if (!peekIntoPreview && notify && !isSkipped) {
                 // KMK <--
                 when (result) {
                     is GetApplicationRelease.Result.NewUpdate -> {

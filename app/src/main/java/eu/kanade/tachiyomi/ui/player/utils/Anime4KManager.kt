@@ -194,7 +194,7 @@ vec4 hook() {
     enum class Quality(val suffix: String) {
         FAST("S"),
         BALANCED("M"),
-        HIGH("L")
+        HIGH("L"),
     }
 
     // Anime4K modes
@@ -206,7 +206,7 @@ vec4 hook() {
         C,
         A_PLUS,
         B_PLUS,
-        C_PLUS
+        C_PLUS,
     }
 
     private var shaderDir: File? = null

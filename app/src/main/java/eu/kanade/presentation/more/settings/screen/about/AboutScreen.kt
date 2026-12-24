@@ -1,15 +1,12 @@
 package eu.kanade.presentation.more.settings.screen.about
 
 import android.content.Context
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
@@ -25,7 +23,8 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.more.LogoHeader
-import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
+import eu.kanade.presentation.more.components.MoreItem
+import eu.kanade.presentation.more.components.MoreSection
 import eu.kanade.presentation.util.LocalBackPress
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.BuildConfig
@@ -40,9 +39,13 @@ import eu.kanade.tachiyomi.util.system.isDebugBuildType
 import eu.kanade.tachiyomi.util.system.isPreviewBuildType
 import eu.kanade.tachiyomi.util.system.isReleaseBuildType
 import eu.kanade.tachiyomi.util.system.toast
-import eu.kanade.tachiyomi.util.system.updaterEnabled
 import kotlinx.coroutines.launch
 import logcat.LogPriority
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.Favorite
+import mihon.icons.simpleicons.Discord
+import mihon.icons.simpleicons.Github
+import mihon.icons.simpleicons.SimpleIcons
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
@@ -53,22 +56,12 @@ import tachiyomi.presentation.core.components.LinkIcon
 import tachiyomi.presentation.core.components.ScrollbarLazyColumn
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
-import tachiyomi.presentation.core.icons.CustomIcons
-import tachiyomi.presentation.core.icons.Discord
-import tachiyomi.presentation.core.icons.Github
+import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
-
-import androidx.compose.material3.MaterialTheme
-import eu.kanade.presentation.more.components.MoreItem
-import eu.kanade.presentation.more.components.MoreSection
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.ui.graphics.Color
 
 object AboutScreen : Screen() {
     private fun readResolve(): Any = AboutScreen
@@ -91,6 +84,12 @@ object AboutScreen : Screen() {
         var showWhatsNewDialog by remember { mutableStateOf(false) }
         // SY <--
 
+        // ANZ -->
+        val uiPreferences = remember { Injekt.get<UiPreferences>() }
+        val tachiStyle by uiPreferences.tachiStyle().collectAsState()
+        val useContainer = !tachiStyle
+        // ANZ <--
+
         Scaffold(
             topBar = { scrollBehavior ->
                 AppBar(
@@ -99,19 +98,27 @@ object AboutScreen : Screen() {
                     scrollBehavior = scrollBehavior,
                 )
             },
-            containerColor = MaterialTheme.colorScheme.background
+            containerColor = MaterialTheme.colorScheme.background,
         ) { contentPadding ->
             ScrollbarLazyColumn(
-                contentPadding = PaddingValues(16.dp),
-                modifier = Modifier.padding(top = contentPadding.calculateTopPadding()),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                // ANZ -->
+                contentPadding = if (useContainer) PaddingValues(16.dp) else contentPadding,
+                modifier = if (useContainer) {
+                    Modifier.padding(top = contentPadding.calculateTopPadding())
+                } else {
+                    Modifier
+                },
+                verticalArrangement = Arrangement.spacedBy(if (useContainer) 16.dp else 0.dp),
+                // ANZ <--
             ) {
                 item {
-                    LogoHeader()
+                    // ANZ -->
+                    LogoHeader(showDivider = !useContainer)
+                    // ANZ <--
                 }
 
                 item {
-                    MoreSection(title = "App Information") {
+                    MoreSection(title = "App Information", useContainer = useContainer) {
                         MoreItem(
                             title = stringResource(MR.strings.version),
                             subtitle = getVersionName(withBuildDate = true),
@@ -213,7 +220,7 @@ object AboutScreen : Screen() {
                 }
 
                 item {
-                    MoreSection(title = "Community") {
+                    MoreSection(title = "Community", useContainer = useContainer) {
                         MoreItem(
                             title = stringResource(MR.strings.help_translate),
                             onClick = {
@@ -233,27 +240,59 @@ object AboutScreen : Screen() {
                             title = stringResource(MR.strings.privacy_policy),
                             onClick = { uriHandler.openUri("https://mihon.app/privacy/") },
                         )
+
+                        // ANZ -->
+                        MoreItem(
+                            title = stringResource(MR.strings.label_sponsor_me),
+                            icon = if (useContainer) MaterialSymbols.Rounded.Favorite else null,
+                            onClick = { uriHandler.openUri("https://www.patreon.com/10625779/join") },
+                        )
+                        // ANZ <--
                     }
                 }
 
-                item {
-                    MoreSection(title = "Links") {
-                        MoreItem(
-                            title = "Discord",
-                            subtitle = "Join our community",
-                            icon = CustomIcons.Discord,
-                            iconTint = Color(0xFF5865F2),
-                            onClick = { uriHandler.openUri("https://discord.gg/J2wmZqEJnS") }
-                        )
-                        MoreItem(
-                            title = "GitHub",
-                            subtitle = "Source code",
-                            icon = CustomIcons.Github,
-                            iconTint = MaterialTheme.colorScheme.onSurface,
-                            onClick = { uriHandler.openUri("https://github.com/salmanbappi/AniZen") }
-                        )
+                // ANZ -->
+                if (useContainer) {
+                    item {
+                        MoreSection(title = "Links", useContainer = true) {
+                            MoreItem(
+                                title = "Discord",
+                                subtitle = "Join our community",
+                                icon = SimpleIcons.Discord,
+                                iconTint = Color(0xFF5865F2),
+                                onClick = { uriHandler.openUri("https://discord.gg/J2wmZqEJnS") },
+                            )
+                            MoreItem(
+                                title = "GitHub",
+                                subtitle = "Source code",
+                                icon = SimpleIcons.Github,
+                                iconTint = MaterialTheme.colorScheme.onSurface,
+                                onClick = { uriHandler.openUri("https://github.com/salmanbappi/AniZen") },
+                            )
+                        }
+                    }
+                } else {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            LinkIcon(
+                                label = "Discord",
+                                icon = SimpleIcons.Discord,
+                                url = "https://discord.gg/J2wmZqEJnS",
+                            )
+                            LinkIcon(
+                                label = "GitHub",
+                                icon = SimpleIcons.Github,
+                                url = "https://github.com/salmanbappi/AniZen",
+                            )
+                        }
                     }
                 }
+                // ANZ <--
             }
         }
 
@@ -283,7 +322,9 @@ object AboutScreen : Screen() {
         )
         withUIContext {
             try {
-                when (val result = withIOContext { updateChecker.checkForUpdate(context, forceCheck = true) }) {
+                // ANZ -->
+                when (val result = withIOContext { updateChecker.checkForUpdate(context, forceCheck = true, notify = false) }) {
+                    // ANZ <--
                     is GetApplicationRelease.Result.NewUpdate -> {
                         onAvailableUpdate(result)
                     }

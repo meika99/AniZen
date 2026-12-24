@@ -1,31 +1,28 @@
 package eu.kanade.tachiyomi.ui.player.loader
 
 import eu.kanade.domain.episode.model.toSEpisode
-import tachiyomi.domain.anime.model.toSAnime
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.model.Hoster
 import eu.kanade.tachiyomi.animesource.model.Hoster.Companion.toHosterList
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
+import eu.kanade.tachiyomi.animesource.online.ParsedAnimeHttpSource
 import eu.kanade.tachiyomi.data.download.DownloadManager
+import eu.kanade.tachiyomi.ui.player.PlayerViewModel
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.HosterState
+import eu.kanade.tachiyomi.util.subtitles.StremioSubtitleResolver
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
+import logcat.LogPriority
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.anime.model.Anime
 import tachiyomi.domain.episode.model.Episode
+import tachiyomi.i18n.MR
 import tachiyomi.source.localanime.LocalAnimeSource
 import tachiyomi.source.localanime.io.Archive
 import tachiyomi.source.localanime.io.LocalAnimeSourceFileSystem
-import eu.kanade.tachiyomi.util.subtitles.StremioSubtitleResolver
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-
-import eu.kanade.tachiyomi.animesource.online.ParsedAnimeHttpSource
-import eu.kanade.tachiyomi.ui.player.PlayerViewModel
-import tachiyomi.i18n.MR
 
 /**
  * Loader used to retrieve the hosters for a given episode.
@@ -49,18 +46,21 @@ class EpisodeLoader {
             source: AnimeSource,
             allowDownloaded: Boolean = true,
         ): List<Hoster> {
-            val isDownloaded = allowDownloaded && isDownload(episode, anime)
-            return when {
-                isDownloaded -> getHostersOnDownloaded(episode, anime, source)
-                source is AnimeHttpSource -> getHostersOnHttp(episode, source)
-                source is LocalAnimeSource -> getHostersOnLocal(episode)
-                // ANZ -->
-                else -> throw PlayerViewModel.ExceptionWithStringResource(
-                    "Source not supported: ${source.name}",
-                    MR.strings.source_unsupported,
-                )
-                // ANZ <--
+            // ANZ -->
+            return withIOContext {
+                // ANZ
+                val isDownloaded = allowDownloaded && isDownload(episode, anime, skipCache = true)
+                when {
+                    isDownloaded -> getHostersOnDownloaded(episode, anime, source)
+                    source is AnimeHttpSource -> getHostersOnHttp(episode, source)
+                    source is LocalAnimeSource -> getHostersOnLocal(episode)
+                    else -> throw PlayerViewModel.ExceptionWithStringResource(
+                        "Source not supported: ${source.name}",
+                        MR.strings.source_unsupported,
+                    )
+                }
             }
+            // ANZ <--
         }
 
         /**
@@ -69,35 +69,42 @@ class EpisodeLoader {
          * @param episode the episode being parsed.
          * @param anime the anime of the episode.
          */
-        fun isDownload(episode: Episode, anime: Anime): Boolean {
+        // ANZ -->
+        fun isDownload(episode: Episode, anime: Anime, skipCache: Boolean = false): Boolean {
             val downloadManager: DownloadManager = Injekt.get()
             return downloadManager.isEpisodeDownloaded(
                 episode.name,
                 episode.scanlator,
-                anime.title,
+                anime.ogTitle, // ANZ
                 anime.source,
-                skipCache = true,
+                skipCache = skipCache,
                 episodeNumber = episode.episodeNumber,
+                // ANZ -->
+                episodeUrl = episode.url,
+                // ANZ <--
             )
         }
+        // ANZ <--
+
+        private val HAS_HOSTERS_CACHE = java.util.concurrent.ConcurrentHashMap<Class<*>, Boolean>()
+        private val HOSTER_METHOD_NAMES = setOf("getHosterList", "hosterListRequest", "hosterListParse")
 
         private fun checkHasHosters(source: AnimeHttpSource): Boolean {
-            var current: Class<in AnimeHttpSource> = source.javaClass
-            while (true) {
-                if (current == ParsedAnimeHttpSource::class.java ||
-                    current == AnimeHttpSource::class.java ||
-                    current == AnimeSource::class.java
-                ) {
-                    return false
-                }
-                if (current.declaredMethods.any {
-                        it.name in
-                            listOf("getHosterList", "hosterListRequest", "hosterListParse")
+            return HAS_HOSTERS_CACHE.getOrPut(source.javaClass) {
+                var current: Class<in AnimeHttpSource> = source.javaClass
+                while (true) {
+                    if (current == ParsedAnimeHttpSource::class.java ||
+                        current == AnimeHttpSource::class.java ||
+                        current == AnimeSource::class.java
+                    ) {
+                        return@getOrPut false
                     }
-                ) {
-                    return true
+                    if (current.declaredMethods.any { it.name in HOSTER_METHOD_NAMES }) {
+                        return@getOrPut true
+                    }
+                    current = current.superclass ?: return@getOrPut false
                 }
-                current = current.superclass ?: return false
+                false
             }
         }
 
@@ -139,6 +146,10 @@ class EpisodeLoader {
                 val video = downloadManager.buildVideo(source, anime, episode)
                 listOf(video).toHosterList()
             } catch (e: Throwable) {
+                // ANZ -->
+                if (e is CancellationException) throw e // ANZ
+                logcat(LogPriority.ERROR, e) { "Failed to load downloaded episode: ${episode.name}" }
+                // ANZ <--
                 emptyList()
             }
         }
@@ -205,7 +216,7 @@ class EpisodeLoader {
             } else {
                 videos
             }
-            
+
             return sortedVideos.resolveSubtitles()
         }
 
@@ -245,7 +256,12 @@ class EpisodeLoader {
             }
         }
 
-        suspend fun loadHosterVideos(source: AnimeSource, hoster: Hoster): HosterState {
+        // ANZ -->
+        suspend fun loadHosterVideos(source: AnimeSource, hoster: Hoster, force: Boolean = false): HosterState { // ANZ
+            if (!force && hoster.lazy) {
+                return HosterState.Idle(hoster.hosterName)
+            }
+
             return try {
                 val videos = getVideos(source, hoster)
                 HosterState.Ready(hoster.hosterName, videos, List(videos.size) { Video.State.QUEUE })
@@ -257,5 +273,6 @@ class EpisodeLoader {
                 HosterState.Error(hoster.hosterName)
             }
         }
+        // ANZ <--
     }
 }

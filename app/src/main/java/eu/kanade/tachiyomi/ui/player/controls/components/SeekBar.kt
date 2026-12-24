@@ -123,7 +123,9 @@ fun SeekbarWithTimers(
     }
     // ANZ <--
     Row(
-        modifier = modifier.height(48.dp),
+        // ANZ -->
+        modifier = modifier.height(40.dp),
+        // ANZ <--
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
     ) {

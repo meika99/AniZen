@@ -1,14 +1,14 @@
 package eu.kanade.tachiyomi.ui.player.settings
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
-import androidx.compose.material.icons.automirrored.filled.FormatAlignRight
-import androidx.compose.material.icons.filled.FormatAlignCenter
-import androidx.compose.material.icons.filled.FormatAlignJustify
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import eu.kanade.tachiyomi.ui.player.controls.components.panels.SubtitlesBorderStyle
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.FormatAlignCenter
+import mihon.icons.materialsymbols.rounded.FormatAlignJustify
+import mihon.icons.materialsymbols.rounded.FormatAlignLeft
+import mihon.icons.materialsymbols.rounded.FormatAlignRight
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.getEnum
 
@@ -19,6 +19,7 @@ class SubtitlePreferences(
     fun subtitleWhitelist() = preferenceStore.getString("pref_subtitle_whitelist", "")
     fun subtitleBlacklist() = preferenceStore.getString("pref_subtitle_blacklist", "")
     fun disableAutoSubtitles() = preferenceStore.getBoolean("pref_disable_auto_subtitles", false)
+
     // ANZ -->
     fun subtitleSystemFonts() = preferenceStore.getBoolean("pref_subtitle_system_fonts", false)
     fun subtitleBlackBars() = preferenceStore.getBoolean("pref_subtitle_black_bars", false)
@@ -64,10 +65,10 @@ enum class SubtitleJustification(
     val value: String,
     val icon: ImageVector,
 ) {
-    Left("left", Icons.AutoMirrored.Default.FormatAlignLeft),
-    Center("center", Icons.Default.FormatAlignCenter),
-    Right("right", Icons.AutoMirrored.Default.FormatAlignRight),
-    Auto("auto", Icons.Default.FormatAlignJustify),
+    Left("left", MaterialSymbols.Rounded.FormatAlignLeft),
+    Center("center", MaterialSymbols.Rounded.FormatAlignCenter),
+    Right("right", MaterialSymbols.Rounded.FormatAlignRight),
+    Auto("auto", MaterialSymbols.Rounded.FormatAlignJustify),
     ;
 
     companion object {

@@ -17,9 +17,9 @@
 
 package eu.kanade.tachiyomi.ui.player.controls
 
+import android.content.res.Configuration
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -31,11 +31,14 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.SkipNext
@@ -49,49 +52,46 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import eu.kanade.tachiyomi.ui.player.VideoTrack
-import kotlinx.collections.immutable.persistentListOf
-import kotlinx.collections.immutable.toImmutableList
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.constraintlayout.compose.ConstraintLayout
 import androidx.constraintlayout.compose.Dimension
-import eu.kanade.presentation.more.settings.screen.player.custombutton.getButtons
 import eu.kanade.presentation.theme.playerRippleConfiguration
 import eu.kanade.tachiyomi.ui.player.CastManager
 import eu.kanade.tachiyomi.ui.player.Dialogs
 import eu.kanade.tachiyomi.ui.player.Panels
 import eu.kanade.tachiyomi.ui.player.PlayerActivity
+import eu.kanade.tachiyomi.ui.player.PlayerPresentation
 import eu.kanade.tachiyomi.ui.player.PlayerUpdates
 import eu.kanade.tachiyomi.ui.player.PlayerViewModel
-import eu.kanade.tachiyomi.ui.player.execute
-import eu.kanade.tachiyomi.ui.player.executeLongPress
-import eu.kanade.tachiyomi.ui.player.controls.components.DoubleTapToSeekOvals
 import eu.kanade.tachiyomi.ui.player.Sheets
-import eu.kanade.tachiyomi.ui.player.VideoAspect
+import eu.kanade.tachiyomi.ui.player.VideoTrack
 import eu.kanade.tachiyomi.ui.player.cast.components.CastSheet
 import eu.kanade.tachiyomi.ui.player.controls.components.BrightnessOverlay
 import eu.kanade.tachiyomi.ui.player.controls.components.BrightnessSlider
-import eu.kanade.tachiyomi.ui.player.controls.components.ControlsButton
-import eu.kanade.tachiyomi.ui.player.controls.components.DoubleSpeedPlayerUpdate
+import eu.kanade.tachiyomi.ui.player.controls.components.DoubleTapToSeekOvals
 import eu.kanade.tachiyomi.ui.player.controls.components.FilledControlsButton
 import eu.kanade.tachiyomi.ui.player.controls.components.GlassIconButton
 import eu.kanade.tachiyomi.ui.player.controls.components.SeekbarWithTimers
-import eu.kanade.tachiyomi.ui.player.controls.components.videoTimerWidth
-import eu.kanade.tachiyomi.ui.player.controls.components.ThumbnailPreview
 import eu.kanade.tachiyomi.ui.player.controls.components.TextPlayerUpdate
+import eu.kanade.tachiyomi.ui.player.controls.components.ThumbnailPreview
 import eu.kanade.tachiyomi.ui.player.controls.components.VolumeSlider
-import eu.kanade.tachiyomi.ui.player.controls.components.sheets.toFixed
-import eu.kanade.tachiyomi.ui.player.settings.AdvancedPlayerPreferences
+import eu.kanade.tachiyomi.ui.player.controls.components.videoTimerWidth
+import eu.kanade.tachiyomi.ui.player.execute
+import eu.kanade.tachiyomi.ui.player.executeLongPress
+import eu.kanade.tachiyomi.ui.player.parseButtons
 import eu.kanade.tachiyomi.ui.player.settings.AudioPreferences
 import eu.kanade.tachiyomi.ui.player.settings.GesturePreferences
 import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
@@ -99,11 +99,9 @@ import eu.kanade.tachiyomi.ui.player.settings.SubtitlePreferences
 import exh.log.InterpolationStatsOverlay
 import `is`.xyz.mpv.MPV
 import kotlinx.collections.immutable.toPersistentList
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
-import tachiyomi.core.common.preference.deleteAndGet
-import tachiyomi.core.common.preference.minusAssign
-import tachiyomi.core.common.preference.plusAssign
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
@@ -145,15 +143,14 @@ fun PlayerControls(
     val controlsShown by viewModel.controlsShown.collectAsState()
     val areControlsLocked by viewModel.areControlsLocked.collectAsState()
     val seekBarShown by viewModel.seekBarShown.collectAsState()
-    val pausedForCache by viewModel.pausedForCache.collectAsState()
-    // ANZ -->
-    val coreIdle by viewModel.coreIdle.collectAsState()
-    val seeking by viewModel.seeking.collectAsState()
-    // ANZ <--
     val isLoadingEpisode by viewModel.isLoadingEpisode.collectAsState()
+    // ANZ -->
+    val presentationState by viewModel.presentationState.collectAsState()
+    val showSpinner = presentationState == PlayerPresentation.InitialLoading ||
+        presentationState == PlayerPresentation.Rebuffering
+    // ANZ <--
     val isStopped by viewModel.isStopped.collectAsState()
     val duration by viewModel.duration.collectAsState()
-    val position by viewModel.pos.collectAsState()
     val paused by viewModel.paused.collectAsState()
     // ANZ -->
     val showLoadingCircle by playerPreferences.showLoadingCircle().collectAsState()
@@ -168,17 +165,11 @@ fun PlayerControls(
     val chapters by viewModel.chapters.collectAsState(persistentListOf())
     val currentBrightness by viewModel.currentBrightness.collectAsState()
 
-    val currentPosition = (position ?: 0).toFloat()
     val totalDuration = (duration ?: 0).toFloat()
 
     val playerTimeToDisappear by playerPreferences.playerTimeToDisappear().collectAsState()
     var resetControls by remember { mutableStateOf(true) }
     val isSeekingUI by viewModel.isSeekingUI.collectAsState()
-    // ANZ -->
-    val isBuffering = (pausedForCache == true) ||
-        (seeking == true && !isSeekingUI) ||
-        (coreIdle == true && paused == false && !isSeekingUI)
-    // ANZ <--
     val seekPosition by viewModel.seekPosition.collectAsState()
     val chaptersList = chapters
 
@@ -393,33 +384,39 @@ fun PlayerControls(
                     delay(2000)
                     viewModel.playerUpdate.update { PlayerUpdates.None }
                 }
-                AnimatedVisibility(
-                    currentPlayerUpdate !is PlayerUpdates.None,
-                    enter = fadeIn(playerControlsEnterAnimationSpec()),
-                    exit = fadeOut(playerControlsExitAnimationSpec()),
+                // ANZ -->
+                AnimatedContent(
+                    targetState = currentPlayerUpdate,
+                    transitionSpec = {
+                        val enter = fadeIn(playerControlsEnterAnimationSpec())
+                        val exit = fadeOut(playerControlsExitAnimationSpec())
+                        (enter togetherWith exit).using(null)
+                    },
+                    contentKey = { it::class },
+                    label = "player_updates",
                     modifier = Modifier.constrainAs(playerUpdates) {
                         linkTo(parent.start, parent.end)
                         linkTo(parent.top, parent.bottom, bias = 0.2f)
                     },
-                ) {
-                    when (currentPlayerUpdate) {
+                ) { update ->
+                    when (update) {
                         is PlayerUpdates.DoubleSpeed -> eu.kanade.tachiyomi.ui.player.controls.components.DoubleSpeedIndicator(
-                            speed = (currentPlayerUpdate as PlayerUpdates.DoubleSpeed).speed,
-                            isDragging = (currentPlayerUpdate as PlayerUpdates.DoubleSpeed).isDragging,
+                            speed = update.speed,
+                            isDragging = update.isDragging,
+                            fromSpeed = update.fromSpeed,
                         )
                         is PlayerUpdates.AspectRatio -> TextPlayerUpdate(stringResource(aspectRatio.titleRes))
-                        is PlayerUpdates.ShowText -> TextPlayerUpdate(
-                            (currentPlayerUpdate as PlayerUpdates.ShowText).value,
-                        )
+                        is PlayerUpdates.ShowText -> TextPlayerUpdate(update.value)
                         is PlayerUpdates.ShowTextResource -> TextPlayerUpdate(
-                            stringResource((currentPlayerUpdate as PlayerUpdates.ShowTextResource).textResource),
+                            stringResource(update.textResource),
                         )
                         is PlayerUpdates.VideoZoom -> TextPlayerUpdate(
-                            "Zoom: ${((currentPlayerUpdate as PlayerUpdates.VideoZoom).zoom * 100).toInt()}%"
+                            "Zoom: ${(update.zoom * 100).toInt()}%",
                         )
-                        else -> {}
+                        PlayerUpdates.None -> {}
                     }
                 }
+                // ANZ <--
 
                 AnimatedVisibility(
                     controlsShown && areControlsLocked,
@@ -440,9 +437,9 @@ fun PlayerControls(
                 AnimatedVisibility(
                     visible = (
                         (controlsShown && !areControlsLocked || gestureSeekAmount != null) ||
-                            (isBuffering && !isStopped) ||
-                            isLoadingEpisode
-                        ) && !isLongPressing,
+                            showSpinner
+                        ) &&
+                        !isLongPressing,
                     enter = fadeIn(playerControlsEnterAnimationSpec()),
                     exit = fadeOut(playerControlsExitAnimationSpec()),
                     modifier = Modifier.constrainAs(centerControls) {
@@ -458,8 +455,7 @@ fun PlayerControls(
                         hasNext = hasNextEpisode,
                         onSkipNext = { viewModel.changeEpisode(false) },
                         isStopped = isStopped,
-                        isLoading = isBuffering,
-                        isLoadingEpisode = isLoadingEpisode,
+                        isLoading = showSpinner,
                         controlsShown = controlsShown,
                         areControlsLocked = areControlsLocked,
                         showLoadingCircle = showLoadingCircle,
@@ -555,60 +551,29 @@ fun PlayerControls(
                         val readAhead by viewModel.demuxerCacheTime.collectAsState()
                         // ANZ <--
                     val preciseSeeking by gesturePreferences.playerSmoothSeek().collectAsState()
+                    val position by viewModel.pos.collectAsState()
+                    val currentPosition = (position ?: 0).toFloat()
 
-                    var wasPlayerAlreadyPause by remember { mutableStateOf(false) }
-                    var sliderPosition by remember { androidx.compose.runtime.mutableFloatStateOf(currentPosition) }
-                    var lastTargetSeekPos by remember { mutableStateOf<Float?>(null) }
+                    var scrubbingPosition by remember { mutableStateOf<Float?>(null) }
 
-                    LaunchedEffect(currentPosition, seekPosition, isSeekingUI) {
-                        if (isSeekingUI) {
-                            sliderPosition = seekPosition
-                        } else {
-                            val target = lastTargetSeekPos
-                            if (target != null) {
-                                if (kotlin.math.abs(currentPosition - target) > 1.5f) {
-                                    sliderPosition = target
-                                } else {
-                                    sliderPosition = currentPosition
-                                    lastTargetSeekPos = null
-                                }
-                            } else {
-                                sliderPosition = currentPosition
-                            }
-                        }
-                    }
-
-                    LaunchedEffect(isSeekingUI) {
-                        if (!isSeekingUI && lastTargetSeekPos != null) {
-                            kotlinx.coroutines.delay(1000)
-                            lastTargetSeekPos = null
-                        }
-                    }
+                    val displayPosition = scrubbingPosition ?: if (isSeekingUI) seekPosition else currentPosition
 
                     SeekbarWithTimers(
-                        position = sliderPosition,
+                        position = displayPosition,
                         duration = totalDuration,
                         readAheadValue = readAhead ?: 0f,
-                        onValueChange = {
-                            if (!viewModel.isSeekingUI.value) {
-                                wasPlayerAlreadyPause = viewModel.paused.value == true
-                                viewModel.pause()
+                        onValueChange = { newPos ->
+                            if (scrubbingPosition == null) {
                                 viewModel.updateIsSeeking(true)
                             }
-                            sliderPosition = it
-                            lastTargetSeekPos = it
-                            viewModel.updateSeekPos(it)
-                            viewModel.scrubSeekTo(it.toInt(), false)
+                            scrubbingPosition = newPos
+                            viewModel.updateSeekPos(newPos)
                         },
                         onValueChangeFinished = {
-                            val target = sliderPosition
-                            lastTargetSeekPos = target
-                            viewModel.updateSeekPos(target)
+                            val target = scrubbingPosition ?: currentPosition
+                            scrubbingPosition = null
                             viewModel.updateIsSeeking(false)
                             viewModel.seekTo(target.toInt(), preciseSeeking)
-                            if (!wasPlayerAlreadyPause) {
-                                viewModel.unpause()
-                            }
                         },
                         timersInverted = Pair(false, invertDuration),
                         durationTimerOnCLick = { playerPreferences.invertDuration().set(!invertDuration) },
@@ -621,8 +586,8 @@ fun PlayerControls(
                         },
                         chapters = chaptersList,
                     )
-                    }
                 }
+                // ANZ <--
                 val mediaTitle by viewModel.mediaTitle.collectAsState()
                 val animeTitle by viewModel.animeTitle.collectAsState()
                 AnimatedVisibility(
@@ -640,10 +605,16 @@ fun PlayerControls(
                         fadeOut(playerControlsExitAnimationSpec())
                     },
                     modifier = Modifier.constrainAs(topLeftControls) {
+                        // ANZ -->
+                        if (isLandscape) {
+                            end.linkTo(topRightControls.start)
+                        } else {
+                            end.linkTo(parent.end)
+                        }
+                        // ANZ <--
                         top.linkTo(parent.top, spacing.medium)
                         start.linkTo(parent.start)
                         width = Dimension.fillToConstraints
-                        end.linkTo(topRightControls.start)
                     },
                 ) {
                     val animeTitle by viewModel.animeTitle.collectAsState()
@@ -677,7 +648,13 @@ fun PlayerControls(
                         fadeOut(playerControlsExitAnimationSpec())
                     },
                     modifier = Modifier.constrainAs(topRightControls) {
-                        top.linkTo(parent.top, spacing.medium)
+                        // ANZ -->
+                        if (isLandscape) {
+                            top.linkTo(parent.top, spacing.medium)
+                        } else {
+                            top.linkTo(topLeftControls.bottom)
+                        }
+                        // ANZ <--
                         end.linkTo(parent.end)
                     },
                 ) {
@@ -696,7 +673,9 @@ fun PlayerControls(
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier.constrainAs(portraitBottomBar) {
-                        bottom.linkTo(parent.bottom, spacing.medium)
+                        // ANZ -->
+                        bottom.linkTo(parent.bottom, spacing.small)
+                        // ANZ <--
                         start.linkTo(parent.start)
                         end.linkTo(parent.end)
                         width = Dimension.fillToConstraints
@@ -707,7 +686,7 @@ fun PlayerControls(
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         portraitBottomButtonsList.forEach { button ->
                             RenderPlayerButton(
@@ -716,6 +695,9 @@ fun PlayerControls(
                                 castManager = castManager,
                                 onBackPress = onBackPress,
                                 onCastClick = { showCastSheet = true },
+                                // ANZ -->
+                                verticalSpacing = spacing.small,
+                                // ANZ <--
                             )
                         }
                     }
@@ -780,13 +762,11 @@ fun PlayerControls(
                 // ANZ <--
 
                 val thumbnailImage by viewModel.thumbnailImage.collectAsState()
+                // ANZ -->
                 ThumbnailPreview(
                     visible = isSeekingUI,
                     image = thumbnailImage,
-                    positionSProvider = run {
-                        val currentSeekPosition = androidx.compose.runtime.rememberUpdatedState(seekPosition.toLong())
-                        remember { { currentSeekPosition.value } }
-                    },
+                    positionS = seekPosition.toLong(),
                     durationS = (duration ?: 0).toLong(),
                     chapters = chaptersList,
                     modifier = Modifier.fillMaxWidth().constrainAs(thumbnail) {
@@ -795,6 +775,7 @@ fun PlayerControls(
                         // ANZ <--
                     },
                 )
+                // ANZ <--
             }
         }
 
@@ -831,13 +812,6 @@ fun PlayerControls(
         val highlightDefaultStream = perAnimeDefaultStream && showDefaultStreamHighlight
         val autoScrollToDefault = perAnimeDefaultStream && autoScrollDefaultStream
         val decoder by viewModel.currentDecoder.collectAsState()
-        // ANZ -->
-        val playbackSpeed by viewModel.playbackSpeed.collectAsState()
-        val speedPresets by playerPreferences.speedPresets().collectAsState()
-        val longPressSpeed by playerPreferences.playerSpeedLongPress().collectAsState()
-        val longPressSpeedPresets by playerPreferences.longPressSpeedPresets().collectAsState()
-        val pitchCorrection by audioPreferences.enablePitchCorrection().collectAsState()
-        // ANZ <--
         val sleepTimerTimeRemaining by viewModel.remainingTime.collectAsState()
         val showSubtitles by subtitlePreferences.screenshotSubtitles().collectAsState()
         val showFailedHosters by playerPreferences.showFailedHosters().collectAsState()
@@ -876,40 +850,6 @@ fun PlayerControls(
             },
             decoder = decoder,
             onUpdateDecoder = viewModel::updateDecoder,
-            // ANZ -->
-            pitchCorrection = pitchCorrection,
-            onPitchCorrectionChange = {
-                audioPreferences.enablePitchCorrection().set(it)
-                viewModel.mpv.setPropertyBoolean("audio-pitch-correction", it)
-            },
-            speed = playbackSpeed ?: playerPreferences.playerSpeed().get(),
-            speedPresets = speedPresets.map { it.toFloat() }.sorted().toPersistentList(),
-            // ANZ -->
-            onSpeedChange = {
-                val newSpeed = it.toFixed(2)
-                if (viewModel.mpv.isInitialized) {
-                    viewModel.mpv.setPropertyDouble("speed", newSpeed.toDouble())
-                }
-                // Remember the choice so reopening the player starts at this speed again.
-                playerPreferences.playerSpeed().set(newSpeed)
-            },
-            // ANZ <--
-            onMakeDefaultSpeed = { playerPreferences.playerSpeed().set(it.toFixed(2)) },
-            onAddSpeedPreset = { playerPreferences.speedPresets() += it.toFixed(2).toString() },
-            onRemoveSpeedPreset = { playerPreferences.speedPresets() -= it.toFixed(2).toString() },
-            onResetSpeedPresets = playerPreferences.speedPresets()::delete,
-            longPressSpeed = longPressSpeed,
-            longPressSpeedPresets = longPressSpeedPresets.map { it.toFloat() }.sorted().toPersistentList(),
-            onLongPressSpeedChange = { playerPreferences.playerSpeedLongPress().set(it.toFixed(2)) },
-            onAddLongPressSpeedPreset = { playerPreferences.longPressSpeedPresets() += it.toFixed(2).toString() },
-            onRemoveLongPressSpeedPreset = { playerPreferences.longPressSpeedPresets() -= it.toFixed(2).toString() },
-            onResetLongPressSpeedPresets = playerPreferences.longPressSpeedPresets()::delete,
-            onResetDefaultSpeed = {
-                val defaultSpeed = playerPreferences.playerSpeed().deleteAndGet().toFixed(2)
-                playerPreferences.playerSpeedLongPress().delete()
-                viewModel.mpv.setPropertyDouble("speed", defaultSpeed.toDouble())
-            },
-            // ANZ <--
             sleepTimerTimeRemaining = sleepTimerTimeRemaining,
             onStartSleepTimer = viewModel::startTimer,
             buttons = customButtons,
@@ -960,12 +900,6 @@ fun PlayerControls(
         BrightnessOverlay(
             brightness = currentBrightness,
         )
-
-        val advancedPlayerPreferences = remember { Injekt.get<AdvancedPlayerPreferences>() }
-        val statsPage by advancedPlayerPreferences.playerStatisticsPage().collectAsState()
-        if (statsPage == 6) {
-            InterpolationStatsOverlay()
-        }
     }
 
     if (showCastSheet) {

@@ -22,12 +22,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import uy.kohesive.injekt.injectLazy
 import java.io.File
+import java.io.IOException
 
 /**
  * Class that handles the loading of the extensions installed in the system.
@@ -57,11 +57,18 @@ object ExtensionLoader {
     const val LIB_VERSION_MIN = 12
     const val LIB_VERSION_MAX = 17
 
+    // ANZ -->
+    private const val MAX_CONCURRENT_LOADS = 4
+    private val loadDispatcher = Dispatchers.IO.limitedParallelism(MAX_CONCURRENT_LOADS)
+    // ANZ <--
+
+    // ANZ -->
     @Suppress("DEPRECATION")
     private val PACKAGE_FLAGS = PackageManager.GET_CONFIGURATIONS or
         PackageManager.GET_META_DATA or
         PackageManager.GET_SIGNATURES or
         (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES else 0)
+    // ANZ <--
 
     const val PRIVATE_EXTENSION_EXTENSION = "ext"
 
@@ -92,19 +99,27 @@ object ExtensionLoader {
                 return false
             }
 
-            if (!extensionSignatures.containsAll(getSignatures(currentExtension)!!)) {
+            // ANZ -->
+            val currentSignatures = getSignatures(currentExtension)
+            if (currentSignatures != null && !extensionSignatures.containsAll(currentSignatures)) {
                 logcat(LogPriority.ERROR) { "Installed extension signature is not matched." }
                 return false
             }
+            // ANZ <--
         }
 
         val target = File(
             getPrivateExtensionDir(context),
             "${extension.packageName}.$PRIVATE_EXTENSION_EXTENSION",
         )
+        // Stage to a temporary .part file and rename atomically so a failed copy
+        // never clobbers an existing working private extension.
+        val staged = File(target.parentFile, "${target.name}.part")
         return try {
-            target.delete()
-            file.copyAndSetReadOnlyTo(target, overwrite = true)
+            file.copyAndSetReadOnlyTo(staged, overwrite = true)
+            if (!staged.renameTo(target)) {
+                throw IOException("Failed to rename ${staged.name} to ${target.name}")
+            }
             if (currentExtension != null) {
                 ExtensionInstallReceiver.notifyReplaced(context, extension.packageName)
             } else {
@@ -113,8 +128,9 @@ object ExtensionLoader {
             true
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Failed to copy extension file." }
-            target.delete()
             false
+        } finally {
+            staged.delete()
         }
     }
 
@@ -133,42 +149,51 @@ object ExtensionLoader {
      *
      * @param context The application context.
      */
-    suspend fun loadExtensions(context: Context): List<LoadResult> = withContext(Dispatchers.IO) {
+    suspend fun loadExtensions(
+        context: Context,
+        alreadyLoaded: Map<String, Extension.Installed> = emptyMap(),
+    ): List<LoadResult> = withContext(Dispatchers.IO) {
         val pkgManager = context.packageManager
 
-        val installedPkgs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pkgManager.getInstalledPackages(
-                PackageManager.PackageInfoFlags.of(PACKAGE_FLAGS.toLong()),
-            )
-        } else {
-            pkgManager.getInstalledPackages(PACKAGE_FLAGS)
+        val installedPkgsDeferred = async {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pkgManager.getInstalledPackages(
+                    PackageManager.PackageInfoFlags.of(PACKAGE_FLAGS.toLong()),
+                )
+            } else {
+                pkgManager.getInstalledPackages(PACKAGE_FLAGS)
+            }
         }
 
-        val sharedExtPkgs = installedPkgs
+        // Scan private .ext archives across bounded IO workers concurrently with
+        // getInstalledPackages so multi-core devices don't serialize APK parsing.
+        val privateExtFiles = getPrivateExtensionDir(context)
+            .listFiles()
+            ?.filter { it.isFile && it.extension == PRIVATE_EXTENSION_EXTENSION }
+            .orEmpty()
+
+        val privateExtPkgs = privateExtFiles
+            .map { file ->
+                async(loadDispatcher) {
+                    // Just in case, since Android 14+ requires them to be read-only
+                    if (file.canWrite()) {
+                        file.setReadOnly()
+                    }
+
+                    val path = file.absolutePath
+                    pkgManager.getPackageArchiveInfo(path, PACKAGE_FLAGS)
+                        ?.apply { applicationInfo!!.fixBasePaths(path) }
+                        ?.takeIf { isPackageAnExtension(it) }
+                        ?.let { ExtensionInfo(packageInfo = it, isShared = false) }
+                }
+            }
+            .awaitAll()
+            .filterNotNull()
+
+        val sharedExtPkgs = installedPkgsDeferred.await()
             .asSequence()
             .filter { isPackageAnExtension(it) }
             .map { ExtensionInfo(packageInfo = it, isShared = true) }
-
-        // Materialized once: this pipeline touches the filesystem and parses each APK's manifest,
-        // so it must not be re-evaluated for every package during deduplication below.
-        val privateExtPkgs = getPrivateExtensionDir(context)
-            .listFiles()
-            ?.asSequence()
-            ?.filter { it.isFile && it.extension == PRIVATE_EXTENSION_EXTENSION }
-            ?.mapNotNull {
-                // Just in case, since Android 14+ requires them to be read-only
-                if (it.canWrite()) {
-                    it.setReadOnly()
-                }
-
-                val path = it.absolutePath
-                pkgManager.getPackageArchiveInfo(path, PACKAGE_FLAGS)
-                    ?.apply { applicationInfo!!.fixBasePaths(path) }
-            }
-            ?.filter { isPackageAnExtension(it) }
-            ?.map { ExtensionInfo(packageInfo = it, isShared = false) }
-            ?.toList()
-            .orEmpty()
 
         // Only unambiguous package names are kept, matching the previous singleOrNull lookup.
         val privateExtPkgsByName = privateExtPkgs
@@ -188,13 +213,21 @@ object ExtensionLoader {
 
         if (extPkgs.isEmpty()) return@withContext emptyList()
 
-        // Load each extension concurrently and wait for completion
+        // ANZ -->
+        // Bound concurrent extension DEX/icon loading via LimitedDispatcher so startup does not
+        // spawn dozens of parallel classloader + IconCustomizer bitmap allocations (60MB+ GC pauses).
         coroutineScope {
-            val deferred = extPkgs.map {
-                async { loadExtension(context, it) }
-            }
-            deferred.awaitAll()
+            extPkgs.map {
+                async(loadDispatcher) {
+                    loadExtension(
+                        context = context,
+                        extensionInfo = it,
+                        alreadyLoaded = alreadyLoaded[it.packageInfo.packageName],
+                    )
+                }
+            }.awaitAll()
         }
+        // ANZ <--
     }
 
     /**
@@ -260,7 +293,11 @@ object ExtensionLoader {
      * @param context The application context.
      * @param extensionInfo The extension to load.
      */
-    private suspend fun loadExtension(context: Context, extensionInfo: ExtensionInfo): LoadResult {
+    private suspend fun loadExtension(
+        context: Context,
+        extensionInfo: ExtensionInfo,
+        alreadyLoaded: Extension.Installed? = null,
+    ): LoadResult {
         val pkgManager = context.packageManager
 
         val pkgInfo = extensionInfo.packageInfo
@@ -292,7 +329,7 @@ object ExtensionLoader {
                         else -> null
                     }
                 }
-        ) ?: versionName.substringBeforeLast('.').toDoubleOrNull()
+            ) ?: versionName.substringBeforeLast('.').toDoubleOrNull()
         if (libVersion == null || libVersion < LIB_VERSION_MIN || libVersion >= LIB_VERSION_MAX + 1.0) {
             logcat(LogPriority.WARN) {
                 "Lib version is $libVersion, while only versions " +
@@ -308,12 +345,13 @@ object ExtensionLoader {
             return LoadResult.Error
         } else if (!trustExtension.isTrusted(pkgInfo, signatures)) {
             val extension = Extension.Untrusted(
-                extName,
-                pkgName,
-                versionName,
-                versionCode,
-                libVersion,
-                signatures.last(),
+                name = extName,
+                pkgName = pkgName,
+                versionName = versionName,
+                versionCode = versionCode,
+                libVersion = libVersion,
+                signatureHash = signatures.last(),
+                signatures = signatures,
             )
             logcat(LogPriority.WARN, message = { "Extension $pkgName isn't trusted" })
             return LoadResult.Untrusted(extension)
@@ -329,6 +367,13 @@ object ExtensionLoader {
         if (!loadNsfwSource && isNsfw) {
             logcat(LogPriority.WARN) { "NSFW extension $pkgName not allowed" }
             return LoadResult.Error
+        }
+
+        if (alreadyLoaded != null &&
+            alreadyLoaded.versionCode == versionCode &&
+            alreadyLoaded.isShared == extensionInfo.isShared
+        ) {
+            return LoadResult.Success(alreadyLoaded)
         }
 
         val isTorrent = appInfo.metaData?.getBoolean(METADATA_IS_TORRENT) == true ||
@@ -456,6 +501,7 @@ object ExtensionLoader {
             icon = appInfo.loadIcon(pkgManager),
             isShared = extensionInfo.isShared,
             signatureHash = signatures.last(),
+            signatures = signatures,
             contentWarning = contentWarning,
         )
         return LoadResult.Success(extension)
@@ -498,21 +544,29 @@ object ExtensionLoader {
      * @param pkgInfo The package info of the application.
      * @return List SHA256 digest of the signatures
      */
+    // ANZ -->
     private fun getSignatures(pkgInfo: PackageInfo): List<String>? {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val signingInfo = pkgInfo.signingInfo!!
-            if (signingInfo.hasMultipleSigners()) {
-                signingInfo.apkContentsSigners
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = pkgInfo.signingInfo
+            if (signingInfo != null) {
+                if (signingInfo.hasMultipleSigners()) {
+                    signingInfo.apkContentsSigners
+                } else {
+                    signingInfo.signingCertificateHistory
+                }
             } else {
-                signingInfo.signingCertificateHistory
+                @Suppress("DEPRECATION")
+                pkgInfo.signatures
             }
         } else {
             @Suppress("DEPRECATION")
             pkgInfo.signatures
         }
+        return signatures
             ?.map { Hash.sha256(it.toByteArray()) }
             ?.toList()
     }
+    // ANZ <--
 
     /**
      * On Android 13+ the ApplicationInfo generated by getPackageArchiveInfo doesn't

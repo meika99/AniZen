@@ -46,6 +46,9 @@ import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.ui.player.controls.components.ControlsButton
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.automirroredrounded.ArrowBack
+import tachiyomi.presentation.core.components.material.padding
 
 @Composable
 fun TopLeftPlayerControls(
@@ -64,7 +67,9 @@ fun TopLeftPlayerControls(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         ControlsButton(
-            icon = Icons.AutoMirrored.Default.ArrowBack,
+            // ANZ -->
+            icon = MaterialSymbols.AutoMirroredRounded.ArrowBack,
+            // ANZ <--
             onClick = onBackClick,
         )
         // ANZ -->

@@ -1,9 +1,10 @@
-# R8 Optimization Flags
--optimizationpasses 5
--allowaccessmodification
--repackageclasses ''
+-dontobfuscate
 
 # ANZ -->
+# Jetpack Compose and Material 3 (prevent R8 wide-register allocator clobber b/573664753)
+-keep class androidx.compose.material3.** { *; }
+-dontwarn androidx.compose.material3.**
+
 # Extension ABI: keep Hoster/Video constructors + copy() overloads.
 # -keep on eu.kanade.** keeps classes, not members; R8 may strip the
 # HIDDEN lib-compat secondary constructors (only called by extension APKs
@@ -20,8 +21,6 @@
 
 # Protect extension compatibility classes
 -keep class **$DefaultImpls { *; }
-
-#-dontobfuscate
 
 -keep,allowoptimization class eu.kanade.**
 -keep,allowoptimization class tachiyomi.**
@@ -43,6 +42,9 @@
 -keep class is.xyz.mpv.** { *; }
 # ANZ <--
 -keep class com.arthenica.** { public protected *; }
+# ANZ -->
+-keep class fi.iki.elonen.** { public protected *; }
+# ANZ <--
 
 # From extensions-lib
 -keep class eu.kanade.tachiyomi.network.interceptor.RateLimitInterceptorKt { public protected *; }
@@ -53,6 +55,16 @@
 -keep class eu.kanade.tachiyomi.network.HttpException { public protected *; }
 -keep class eu.kanade.tachiyomi.AppInfo { public protected *; }
 -keep class eu.kanade.tachiyomi.torrentutils.** { public protected *; }
+
+# ANZ -->
+# Shizuku UserService (instantiated reflectively in Shizuku's remote process)
+-keep class eu.kanade.tachiyomi.shizuku.ShellInterface { *; }
+-keep class eu.kanade.tachiyomi.shizuku.IShellInterface** { *; }
+
+# Discord Social SDK (AAR + JNI bridge callbacks)
+-keep class com.discord.socialsdk.** { *; }
+-keepclassmembers class eu.kanade.tachiyomi.data.connections.discord.DiscordSocialSdk { *; }
+# ANZ <--
 
 # Debug functions
 -keep,allowoptimization class exh.debug.DebugFunctions { public *; }

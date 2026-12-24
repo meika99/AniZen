@@ -36,12 +36,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardAlt
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -63,11 +57,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import eu.kanade.presentation.player.components.PlayerSheet
-import androidx.compose.ui.platform.LocalContext
 import eu.kanade.tachiyomi.ui.player.Decoder
 import eu.kanade.tachiyomi.ui.player.LongPressAction
 import eu.kanade.tachiyomi.ui.player.PausedLongPressAction
@@ -78,6 +72,11 @@ import eu.kanade.tachiyomi.ui.player.settings.AdvancedPlayerPreferences
 import eu.kanade.tachiyomi.ui.player.settings.AudioChannels
 import eu.kanade.tachiyomi.ui.player.settings.AudioPreferences
 import eu.kanade.tachiyomi.ui.player.settings.GesturePreferences
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.Schedule
+import mihon.icons.materialsymbols.rounded.Timer
+import mihon.icons.materialsymbols.rounded.Tune
+import mihon.icons.materialsymbols.roundedfilled.KeyboardAlt
 import tachiyomi.domain.custombuttons.model.CustomButton
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.padding
@@ -139,7 +138,7 @@ fun MoreSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
                         ) {
-                            Icon(imageVector = Icons.Outlined.Timer, contentDescription = null)
+                            Icon(imageVector = MaterialSymbols.Rounded.Timer, contentDescription = null)
                             Text(
                                 text =
                                 if (remainingTime == 0) {
@@ -165,7 +164,7 @@ fun MoreSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
                         ) {
-                            Icon(imageVector = Icons.Default.Tune, contentDescription = null)
+                            Icon(imageVector = MaterialSymbols.Rounded.Tune, contentDescription = null)
                             Text(text = stringResource(MR.strings.player_sheets_filters_title))
                         }
                     }
@@ -178,7 +177,7 @@ fun MoreSheet(
             ) {
                 itemsIndexed(
                     items = Decoder.entries.minus(Decoder.Auto),
-                    key = { _, it -> "ms-decoder-${it.name}" }
+                    key = { _, it -> "ms-decoder-${it.name}" },
                 ) { _, decoder ->
                     FilterChip(
                         selected = decoder == selectedDecoder,
@@ -193,8 +192,10 @@ fun MoreSheet(
                 horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
             ) {
                 items(
-                    count = 7,
-                    key = { "ms-stats-page-$it" }
+                    // ANZ -->
+                    count = 6,
+                    // ANZ <--
+                    key = { "ms-stats-page-$it" },
                 ) { page ->
                     FilterChip(
                         label = {
@@ -212,36 +213,28 @@ fun MoreSheet(
                             )
                         },
                         onClick = {
+                            // ANZ -->
                             val isInternalPage = page in 1..5
                             val wasInternalPage = statisticsPage in 1..5
-                            val isPageSix = page == 6
-                            val wasPageSix = statisticsPage == 6
-                            
-                            if (isPageSix) {
-                                // If switching TO page 6, hide internal stats and show native Page 6
-                                // ANZ -->
+
+                            if (isInternalPage) {
+                                // If switching TO an internal page (1-5)
+                                if (!wasInternalPage) {
+                                    mpv?.command("script-binding", "stats/display-stats-toggle")
+                                }
+                                mpv?.command("script-binding", "stats/display-page-$page")
+                            } else if (page == 0) {
+                                // If turning stats OFF
                                 if (wasInternalPage) {
                                     mpv?.command("script-binding", "stats/display-stats-toggle")
                                 }
-                            } else {
-                                // If switching away FROM Page 6
-                                if (isInternalPage) {
-                                    // If switching TO an internal page (1-5)
-                                    if (statisticsPage == 0 || wasPageSix) {
-                                        mpv?.command("script-binding", "stats/display-stats-toggle")
-                                    }
-                                    mpv?.command("script-binding", "stats/display-page-$page")
-                                } else if (page == 0) {
-                                    // If turning stats OFF
-                                    if (wasInternalPage) {
-                                        mpv?.command("script-binding", "stats/display-stats-toggle")
-                                    }
-                                }
-                                // ANZ <--
                             }
                             advancedPreferences.playerStatisticsPage().set(page)
+                            // ANZ <--
                         },
-                        selected = statisticsPage == page,
+                        // ANZ -->
+                        selected = statisticsPage == page || (page == 0 && statisticsPage !in 1..5),
+                        // ANZ <--
                     )
                 }
             }
@@ -287,7 +280,7 @@ fun MoreSheet(
             ) {
                 itemsIndexed(
                     items = AudioChannels.entries,
-                    key = { _, it -> "ms-audio-channels-${it.name}" }
+                    key = { _, it -> "ms-audio-channels-${it.name}" },
                 ) { _, it ->
                     FilterChip(
                         selected = audioChannels == it,
@@ -313,7 +306,7 @@ fun MoreSheet(
             ) {
                 itemsIndexed(
                     items = LongPressAction.entries,
-                    key = { _, it -> "ms-lp-playing-${it.name}" }
+                    key = { _, it -> "ms-lp-playing-${it.name}" },
                 ) { _, action ->
                     FilterChip(
                         selected = longPressAction == action,
@@ -329,7 +322,7 @@ fun MoreSheet(
             ) {
                 itemsIndexed(
                     items = PausedLongPressAction.entries,
-                    key = { _, it -> "ms-lp-paused-${it.name}" }
+                    key = { _, it -> "ms-lp-paused-${it.name}" },
                 ) { _, action ->
                     FilterChip(
                         selected = pausedLongPressAction == action,
@@ -414,9 +407,9 @@ fun TimePickerDialog(
                             imageVector = if (currentLayoutType ==
                                 0
                             ) {
-                                Icons.Outlined.Schedule
+                                MaterialSymbols.Rounded.Schedule
                             } else {
-                                Icons.Default.KeyboardAlt
+                                MaterialSymbols.RoundedFilled.KeyboardAlt
                             },
                             contentDescription = null,
                         )

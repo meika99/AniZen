@@ -6,16 +6,13 @@ import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupEpisode
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupTracking
-import tachiyomi.data.DatabaseHandler
-import tachiyomi.data.FetchTypeColumnAdapter
 import tachiyomi.data.CreditListColumnAdapter
-import tachiyomi.data.UpdateStrategyColumnAdapter
+import tachiyomi.data.DatabaseHandler
 import tachiyomi.domain.anime.interactor.FetchInterval
 import tachiyomi.domain.anime.interactor.GetAnime
 import tachiyomi.domain.anime.interactor.GetAnimeByUrlAndSourceId
 import tachiyomi.domain.anime.interactor.SetCustomAnimeInfo
 import tachiyomi.domain.anime.model.Anime
-import tachiyomi.domain.anime.model.AnimeUpdate
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.episode.interactor.GetEpisodesByAnimeId
 import tachiyomi.domain.episode.model.Episode
@@ -137,7 +134,9 @@ class AnimeRestorer(
                 artist = anime.artist,
                 author = anime.author,
                 description = anime.description,
-                genre = anime.genre?.joinToString(separator = ", "),
+                // ANZ -->
+                genre = anime.genre,
+                // ANZ <--
                 title = anime.title,
                 status = anime.status,
                 thumbnailUrl = anime.thumbnailUrl,
@@ -150,10 +149,14 @@ class AnimeRestorer(
                 episodeFlags = anime.episodeFlags,
                 coverLastModified = anime.coverLastModified,
                 dateAdded = anime.dateAdded,
-                updateStrategy = UpdateStrategyColumnAdapter.encode(anime.updateStrategy),
+                // ANZ -->
+                updateStrategy = anime.updateStrategy,
+                // ANZ <--
                 version = anime.version,
                 isSyncing = 1L,
-                fetchType = FetchTypeColumnAdapter.encode(anime.fetchType),
+                // ANZ -->
+                fetchType = anime.fetchType,
+                // ANZ <--
                 parentId = anime.parentId,
                 seasonFlags = anime.seasonFlags,
                 seasonNumber = anime.seasonNumber,
@@ -162,6 +165,9 @@ class AnimeRestorer(
                 backgroundLastModified = anime.backgroundLastModified,
                 castMembers = anime.cast?.let(CreditListColumnAdapter::encode),
                 animeId = anime.id,
+                // ANZ -->
+                memo = anime.memo,
+                // ANZ <--
             )
         }
         return getAnime.await(anime.id)!!
@@ -257,6 +263,9 @@ class AnimeRestorer(
                     summary = episode.summary,
                     previewUrl = episode.previewUrl,
                     version = episode.version,
+                    // ANZ -->
+                    memo = episode.memo,
+                    // ANZ <--
                 )
             }
         }
@@ -286,6 +295,9 @@ class AnimeRestorer(
                     episodeId = episode.id,
                     version = episode.version,
                     isSyncing = 0L,
+                    // ANZ -->
+                    memo = episode.memo,
+                    // ANZ <--
                 )
             }
         }
@@ -327,6 +339,9 @@ class AnimeRestorer(
                 backgroundUrl = anime.backgroundUrl,
                 backgroundLastModified = anime.backgroundLastModified,
                 castMembers = anime.cast?.let(CreditListColumnAdapter::encode),
+                // ANZ -->
+                memo = anime.memo,
+                // ANZ <--
             )
             animesQueries.selectLastInsertedRowId()
         }

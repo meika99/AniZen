@@ -1,12 +1,14 @@
 package tachiyomi.domain.anime.model
 
-import eu.kanade.tachiyomi.animesource.model.Credit
-import eu.kanade.tachiyomi.animesource.model.FetchType;
 import androidx.compose.runtime.Immutable
-import tachiyomi.domain.anime.model.SeasonDisplayMode
+import eu.kanade.tachiyomi.animesource.model.Credit
+import eu.kanade.tachiyomi.animesource.model.FetchType
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
+import kotlinx.serialization.json.JsonObject
+import mihon.core.common.extensions.EMPTY
 import tachiyomi.core.common.preference.TriState
 import tachiyomi.domain.anime.interactor.GetCustomAnimeInfo
+import tachiyomi.domain.anime.model.SeasonDisplayMode
 import tachiyomi.domain.library.service.LibraryPreferences
 import uy.kohesive.injekt.injectLazy
 import java.io.Serializable
@@ -50,6 +52,9 @@ data class Anime(
     val backgroundUrl: String? = null,
     val backgroundLastModified: Long = 0,
     val cast: List<Credit>? = null,
+    // ANZ -->
+    val memo: JsonObject = JsonObject.EMPTY,
+    // ANZ <--
     val customAnimeInfo: CustomAnimeInfo? = null,
 ) : Serializable {
 
@@ -233,6 +238,14 @@ data class Anime(
         get() = seasonFlags and SEASON_DISPLAY_MODE_MASK
     // <-- AY
 
+    // ANZ -->
+    val episodeThumbnailSize: Int // ANZ
+        get() {
+            val raw = ((episodeFlags and EPISODE_THUMBNAIL_SIZE_MASK) shr EPISODE_THUMBNAIL_SIZE_BIT_OFFSET).toInt()
+            return if (raw == 0) 4 else raw - 1
+        }
+    // ANZ <--
+
     val skipIntroLength: Int
         get() = (viewerFlags and ANIME_INTRO_MASK).toInt()
 
@@ -334,6 +347,11 @@ data class Anime(
         const val EPISODE_SEASON_GROUP_OFF = 0x00800000L
         const val EPISODE_SEASON_GROUP_TABS = 0x01000000L
         const val EPISODE_SEASON_GROUP_MASK = 0x01C00000L
+
+        // ANZ -->
+        const val EPISODE_THUMBNAIL_SIZE_MASK = 0x0001E000L
+        const val EPISODE_THUMBNAIL_SIZE_BIT_OFFSET = 13
+        // ANZ <--
 
         // AY -->
         const val SEASON_SORT_DESC = 0x00000000L

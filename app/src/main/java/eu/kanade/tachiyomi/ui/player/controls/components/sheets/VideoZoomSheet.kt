@@ -3,13 +3,10 @@ package eu.kanade.tachiyomi.ui.player.controls.components.sheets
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SettingsBackupRestore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,12 +24,15 @@ import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.player.components.PlayerSheet
 import eu.kanade.tachiyomi.ui.player.PlayerViewModel
 import eu.kanade.tachiyomi.ui.player.settings.GesturePreferences
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.Add
+import mihon.icons.materialsymbols.rounded.Remove
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
-import tachiyomi.presentation.core.util.collectAsState as collectAsStatePref
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import tachiyomi.presentation.core.util.collectAsState as collectAsStatePref
 
 @Composable
 fun VideoZoomSheet(
@@ -67,7 +67,7 @@ fun VideoZoomSheet(
                 modifier = Modifier.padding(top = MaterialTheme.padding.small),
             ) {
                 IconButton(onClick = { viewModel.setVideoZoom((zoom - 0.1f).coerceAtLeast(-1f)) }) {
-                    Icon(Icons.Default.Remove, "Zoom Out")
+                    Icon(MaterialSymbols.Rounded.Remove, "Zoom Out")
                 }
 
                 Slider(
@@ -78,7 +78,7 @@ fun VideoZoomSheet(
                 )
 
                 IconButton(onClick = { viewModel.setVideoZoom((zoom + 0.1f).coerceAtMost(3f)) }) {
-                    Icon(Icons.Default.Add, "Zoom In")
+                    Icon(MaterialSymbols.Rounded.Add, "Zoom In")
                 }
 
                 Text("${(zoom * 100).toInt()}%", modifier = Modifier.width(48.dp))

@@ -5,23 +5,21 @@ import androidx.compose.animation.graphics.res.animatedVectorResource
 import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
 import androidx.compose.animation.graphics.vector.AnimatedImageVector
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import eu.kanade.domain.ui.UiPreferences
-import eu.kanade.domain.ui.model.NavItem
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
 import cafe.adriel.voyager.navigator.tab.TabOptions
+import eu.kanade.domain.ui.UiPreferences
+import eu.kanade.domain.ui.model.NavItem
 import eu.kanade.presentation.updates.UpdateScreen
 import eu.kanade.presentation.util.Tab
 import eu.kanade.tachiyomi.R
@@ -32,15 +30,16 @@ import eu.kanade.tachiyomi.ui.download.DownloadQueueScreen
 import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
-import mihon.feature.airingschedule.AiringScheduleTab
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import mihon.feature.airingschedule.AiringScheduleTab
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
-import tachiyomi.presentation.core.util.collectAsState as collectAsStatePref
-import androidx.compose.runtime.collectAsState
 import tachiyomi.core.common.i18n.stringResource as stringResourceContext
+import tachiyomi.presentation.core.util.collectAsState as collectAsStatePref
 
 data object UpdatesTab : Tab {
 
@@ -49,14 +48,14 @@ data object UpdatesTab : Tab {
         get() {
             val uiPreferences = remember { Injekt.get<UiPreferences>() }
             val visibleTabs by uiPreferences.bottomNavTabs().collectAsStatePref()
-            val index = remember(visibleTabs) { 
+            val index = remember(visibleTabs) {
                 val i = visibleTabs.indexOf(NavItem.UPDATES.id)
                 if (i != -1) i.toUShort() else 4u
             }
             return TabOptions(
                 index = index,
                 title = stringResource(MR.strings.label_recent_updates),
-                icon = rememberAnimatedVectorPainter(AnimatedImageVector.animatedVectorResource(R.drawable.anim_updates_enter), false),
+                icon = rememberAnimatedVectorPainter(AnimatedImageVector.animatedVectorResource(R.drawable.animated_updates), false),
             )
         }
 
@@ -69,6 +68,10 @@ data object UpdatesTab : Tab {
         val context = LocalContext.current
         val navigator = LocalNavigator.currentOrThrow
         val screenModel = rememberScreenModel { UpdatesScreenModel() }
+        // ANZ -->
+        val settingsScreenModel = rememberScreenModel { UpdatesSettingsScreenModel() }
+        val usePanoramaCover by settingsScreenModel.updatesPreferences.usePanoramaCover().collectAsStatePref()
+        // ANZ <--
         val state by screenModel.state.collectAsState()
         val fromMore = isTabFromMore(NavItem.UPDATES.id)
 
@@ -119,8 +122,26 @@ data object UpdatesTab : Tab {
                 }
             },
             onOpenSchedule = { tabNavigator.current = AiringScheduleTab },
+            // ANZ -->
+            onFilterClicked = screenModel::showFilterDialog,
+            hasActiveFilters = state.hasActiveFilters,
+            usePanoramaCover = usePanoramaCover,
+            // ANZ <--
             navigateUp = navigateUp,
         )
+
+        // ANZ -->
+        val onDismissDialog = { screenModel.setDialog(null) }
+        when (state.dialog) {
+            is UpdatesScreenModel.Dialog.FilterSheet -> {
+                eu.kanade.presentation.updates.UpdatesFilterDialog(
+                    onDismissRequest = onDismissDialog,
+                    screenModel = settingsScreenModel,
+                )
+            }
+            else -> {}
+        }
+        // ANZ <--
 
         LaunchedEffect(state.selectionMode) {
             HomeScreen.showBottomNav(!state.selectionMode)

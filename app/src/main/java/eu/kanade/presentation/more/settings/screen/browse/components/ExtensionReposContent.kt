@@ -10,12 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,6 +33,12 @@ import mihon.domain.extensionrepo.model.ExtensionRepo
 import mihon.domain.extensionrepo.model.KEIYOUSHI_SIGNATURE
 import mihon.domain.extensionrepo.model.SALMANBAPPI_SIGNATURE
 import mihon.domain.extensionrepo.model.YUZONO_SIGNATURE
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.ContentCopy
+import mihon.icons.materialsymbols.rounded.Delete
+import mihon.icons.materialsymbols.rounded.Public
+import mihon.icons.materialsymbols.roundedfilled.Visibility
+import mihon.icons.materialsymbols.roundedfilled.VisibilityOff
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
@@ -155,7 +155,7 @@ private fun ExtensionRepoListItem(
                 ) {
                     IconButton(onClick = onOpenWebsite) {
                         Icon(
-                            imageVector = Icons.Outlined.Public,
+                            imageVector = MaterialSymbols.Rounded.Public,
                             contentDescription = stringResource(MR.strings.action_open_in_browser),
                         )
                     }
@@ -171,12 +171,19 @@ private fun ExtensionRepoListItem(
 
                     IconButton(
                         onClick = {
-                            val url = "${repo.baseUrl}/index.min.json"
+                            // ANZ -->
+                            val url = if (repo.isLegacy) {
+                                val base = repo.baseUrl.removeSuffix("/")
+                                if (base.endsWith("/index.min.json")) base else "$base/index.min.json"
+                            } else {
+                                repo.baseUrl
+                            }
+                            // ANZ <--
                             context.copyToClipboard(url, url)
                         },
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.ContentCopy,
+                            imageVector = MaterialSymbols.Rounded.ContentCopy,
                             contentDescription = stringResource(MR.strings.action_copy_to_clipboard),
                         )
                     }
@@ -184,9 +191,9 @@ private fun ExtensionRepoListItem(
                     IconButton(onClick = onToggleVisibility) {
                         Icon(
                             imageVector = if (repo.isVisible) {
-                                Icons.Outlined.Visibility
+                                MaterialSymbols.RoundedFilled.Visibility
                             } else {
-                                Icons.Outlined.VisibilityOff
+                                MaterialSymbols.RoundedFilled.VisibilityOff
                             },
                             contentDescription = stringResource(
                                 if (repo.isVisible) MR.strings.action_hide else MR.strings.action_show,
@@ -196,7 +203,7 @@ private fun ExtensionRepoListItem(
 
                     IconButton(onClick = onDelete) {
                         Icon(
-                            imageVector = Icons.Outlined.Delete,
+                            imageVector = MaterialSymbols.Rounded.Delete,
                             contentDescription = stringResource(MR.strings.action_delete),
                         )
                     }

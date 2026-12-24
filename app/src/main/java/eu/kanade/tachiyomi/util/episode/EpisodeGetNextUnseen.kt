@@ -10,12 +10,14 @@ import tachiyomi.domain.episode.model.Episode
  * Gets next unseen episode with filters and sorting applied
  */
 fun List<Episode>.getNextUnseen(
-    anime: Anime, 
-    downloadManager: DownloadManager, 
+    anime: Anime,
+    downloadManager: DownloadManager,
     seasonName: String? = null,
     episodeToSeason: Map<Long, String> = emptyMap(),
 ): Episode? {
-    return applyFilters(anime, downloadManager, false)
+    // ANZ -->
+    return applyFilters(anime, downloadManager)
+        // ANZ <--
         .let { episodes ->
             if (seasonName != null) {
                 episodes.filter { episodeToSeason[it.id] == seasonName }
@@ -36,11 +38,13 @@ fun List<Episode>.getNextUnseen(
  * Gets next unseen episode with filters and sorting applied
  */
 fun List<EpisodeList.Item>.getNextUnseen(
-    anime: Anime, 
+    anime: Anime,
     seasonName: String? = null,
     episodeToSeason: Map<Long, String> = emptyMap(),
 ): Episode? {
-    return applyFilters(anime, false)
+    // ANZ -->
+    return applyFilters(anime)
+        // ANZ <--
         .let { episodes ->
             if (seasonName != null) {
                 episodes.filter { episodeToSeason[it.episode.id] == seasonName }

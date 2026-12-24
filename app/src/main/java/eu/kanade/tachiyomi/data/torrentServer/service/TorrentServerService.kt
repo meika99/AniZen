@@ -8,9 +8,11 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import androidx.core.app.ServiceCompat
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.torrentServer.TorrentServerApi
+import eu.kanade.tachiyomi.torrentServer.TorrentServerPreferences
 import eu.kanade.tachiyomi.torrentServer.TorrentServerUtils
 import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.notificationBuilder
@@ -21,6 +23,7 @@ import tachiyomi.i18n.MR
 import tachiyomi.i18n.ank.AMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.EmptyCoroutineContext
 
 class TorrentServerService : Service() {
@@ -39,6 +42,12 @@ class TorrentServerService : Service() {
             if (it.action != null) {
                 when (it.action) {
                     ACTION_START -> {
+                        // ANZ -->
+                        if (!Injekt.get<TorrentServerPreferences>().enabled().get()) {
+                            stopSelf()
+                            return START_NOT_STICKY
+                        }
+                        // ANZ <--
                         startServer()
                         notification(applicationContext)
                         return START_STICKY
@@ -53,25 +62,41 @@ class TorrentServerService : Service() {
         return START_NOT_STICKY
     }
 
-    @Suppress("MagicNumber")
+    // ANZ -->
+    @Suppress("MagicNumber", "TooGenericExceptionCaught")
     private fun startServer() {
         serviceScope.launch {
-            if (TorrentServerApi.echo() == "") {
-                torrServer.TorrServer.startTorrentServer(filesDir.absolutePath)
-                wait(10)
-                TorrentServerUtils.setTrackersList()
+            if (TorrentServerApi.echo() == "" && isRunning.compareAndSet(false, true)) {
+                try {
+                    torrServer.TorrServer.startTorrentServer(filesDir.absolutePath)
+                    if (wait(10)) {
+                        TorrentServerUtils.setTrackersList()
+                    } else {
+                        isRunning.set(false)
+                    }
+                } catch (_: Exception) {
+                    isRunning.set(false)
+                }
             }
         }
     }
 
     private fun stopServer() {
         serviceScope.launch {
-            torrServer.TorrServer.stopTorrentServer()
-            TorrentServerApi.shutdown()
-            applicationContext.cancelNotification(Notifications.ID_TORRENT_SERVER)
-            stopSelf()
+            try {
+                if (isRunning.compareAndSet(true, false) || TorrentServerApi.echo() != "") {
+                    runCatching { torrServer.TorrServer.stopTorrentServer() }
+                    runCatching { TorrentServerApi.shutdown() }
+                }
+            } finally {
+                isRunning.set(false)
+                ServiceCompat.stopForeground(this@TorrentServerService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                applicationContext.cancelNotification(Notifications.ID_TORRENT_SERVER)
+                stopSelf()
+            }
         }
     }
+    // ANZ <--
 
     private fun notification(context: Context) {
         val startAgainIntent = PendingIntent.getService(
@@ -122,8 +147,17 @@ class TorrentServerService : Service() {
         const val ACTION_STOP = "stop_torrent_server"
         val applicationContext = Injekt.get<Application>()
 
+        // ANZ -->
+        private val isRunning = AtomicBoolean(false)
+
+        fun isRunning(): Boolean = isRunning.get()
+        // ANZ <--
+
         @Suppress("TooGenericExceptionCaught")
         fun start() {
+            // ANZ -->
+            if (!Injekt.get<TorrentServerPreferences>().enabled().get()) return
+            // ANZ <--
             try {
                 val intent =
                     Intent(applicationContext, TorrentServerService::class.java).apply {

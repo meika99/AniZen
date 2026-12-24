@@ -25,11 +25,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AspectRatio
@@ -51,9 +49,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.BorderStroke
 import eu.kanade.tachiyomi.ui.player.CastManager
 import eu.kanade.tachiyomi.ui.player.Panels
 import eu.kanade.tachiyomi.ui.player.PlayerActivity
@@ -64,8 +62,8 @@ import eu.kanade.tachiyomi.ui.player.VideoAspect
 import eu.kanade.tachiyomi.ui.player.cast.components.CastButton
 import eu.kanade.tachiyomi.ui.player.controls.components.ControlsButton
 import eu.kanade.tachiyomi.ui.player.controls.components.CurrentChapter
-import eu.kanade.tachiyomi.ui.player.getIcon
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.toFixed
+import eu.kanade.tachiyomi.ui.player.getIcon
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
@@ -82,12 +80,14 @@ fun RenderPlayerButton(
     // ANZ --> grouped: drawn inside a GlassButtonGroup, so the speed button skips its own pill background
     grouped: Boolean = false,
     // ANZ <--
+    // ANZ -->
+    verticalSpacing: Dp = MaterialTheme.padding.medium,
+    // ANZ <--
 ) {
     val isEpisodeOnline by viewModel.isEpisodeOnline.collectAsState()
     val castState by castManager.castState.collectAsState()
     val aspectRatio by viewModel.playerPreferences.aspectState().collectAsState()
     val videoZoom by viewModel.videoZoom.collectAsState()
-    val playbackSpeed by viewModel.playbackSpeed.collectAsState()
     val currentChapter by viewModel.currentChapter.collectAsState()
 
     when (button) {
@@ -95,6 +95,9 @@ fun RenderPlayerButton(
             ControlsButton(
                 icon = button.getIcon(),
                 onClick = onBackPress,
+                // ANZ -->
+                verticalSpacing = verticalSpacing,
+                // ANZ <--
             )
         }
         PlayerButton.VideoTitle -> {
@@ -130,6 +133,9 @@ fun RenderPlayerButton(
                 onClick = { viewModel.showSheet(Sheets.SubtitleTracks) },
                 onLongClick = { viewModel.showPanel(Panels.SubtitleSettings) },
                 horizontalSpacing = MaterialTheme.padding.mediumSmall,
+                // ANZ -->
+                verticalSpacing = verticalSpacing,
+                // ANZ <--
             )
         }
         PlayerButton.AudioTracks -> {
@@ -138,6 +144,9 @@ fun RenderPlayerButton(
                 onClick = { viewModel.showSheet(Sheets.AudioTracks) },
                 onLongClick = { viewModel.showPanel(Panels.AudioDelay) },
                 horizontalSpacing = MaterialTheme.padding.mediumSmall,
+                // ANZ -->
+                verticalSpacing = verticalSpacing,
+                // ANZ <--
             )
         }
         PlayerButton.QualityTracks -> {
@@ -147,6 +156,9 @@ fun RenderPlayerButton(
                     onClick = { viewModel.showSheet(Sheets.QualityTracks) },
                     onLongClick = { viewModel.showSheet(Sheets.QualityTracks) },
                     horizontalSpacing = MaterialTheme.padding.mediumSmall,
+                    // ANZ -->
+                    verticalSpacing = verticalSpacing,
+                    // ANZ <--
                 )
             }
         }
@@ -156,10 +168,14 @@ fun RenderPlayerButton(
                 onClick = { viewModel.showSheet(Sheets.More) },
                 onLongClick = { viewModel.showPanel(Panels.VideoFilters) },
                 horizontalSpacing = MaterialTheme.padding.mediumSmall,
+                // ANZ -->
+                verticalSpacing = verticalSpacing,
+                // ANZ <--
             )
         }
         PlayerButton.PlaybackSpeed -> {
             // ANZ -->
+            val playbackSpeed by viewModel.playbackSpeed.collectAsState()
             val currentSpeed = playbackSpeed ?: viewModel.playerPreferences.playerSpeed().get()
             ControlsButton(
                 text = stringResource(MR.strings.player_speed, currentSpeed),
@@ -167,15 +183,12 @@ fun RenderPlayerButton(
                 flat = grouped,
                 onClick = {
                     val newSpeed = if (currentSpeed >= 2f) 0.25f else (currentSpeed + 0.25f).toFixed(2)
-                    // ANZ -->
-                    if (viewModel.mpv.isInitialized) {
-                        viewModel.mpv.setPropertyDouble("speed", newSpeed.toDouble())
-                    }
+                    viewModel.setSpeed(newSpeed)
                     // Remember the choice so reopening the player starts at this speed again.
                     viewModel.playerPreferences.playerSpeed().set(newSpeed)
-                    // ANZ <--
                 },
                 onLongClick = { viewModel.showSheet(Sheets.PlaybackSpeed) },
+                verticalSpacing = verticalSpacing,
             )
             // ANZ <--
         }
@@ -197,12 +210,18 @@ fun RenderPlayerButton(
             ControlsButton(
                 icon = button.getIcon(),
                 onClick = { viewModel.lockControls() },
+                // ANZ -->
+                verticalSpacing = verticalSpacing,
+                // ANZ <--
             )
         }
         PlayerButton.ScreenRotation -> {
             ControlsButton(
                 icon = button.getIcon(),
                 onClick = { viewModel.cycleScreenRotations() },
+                // ANZ -->
+                verticalSpacing = verticalSpacing,
+                // ANZ <--
             )
         }
         PlayerButton.PictureInPicture -> {
@@ -215,7 +234,9 @@ fun RenderPlayerButton(
                             activity.enterPictureInPictureMode(activity.createPipParams())
                         }
                     },
-                    horizontalSpacing = MaterialTheme.padding.mediumSmall,
+                    // ANZ -->
+                    verticalSpacing = verticalSpacing,
+                    // ANZ <--
                 )
             }
         }
@@ -238,7 +259,7 @@ fun RenderPlayerButton(
                 onLongClick = { viewModel.showSheet(Sheets.AspectRatios) },
                 // ANZ --> compact inside the shared glass pill
                 horizontalSpacing = if (grouped) MaterialTheme.padding.small else MaterialTheme.padding.mediumSmall,
-                verticalSpacing = if (grouped) MaterialTheme.padding.small else MaterialTheme.padding.medium,
+                verticalSpacing = if (grouped) MaterialTheme.padding.small else verticalSpacing,
                 iconSize = if (grouped) 18.dp else 22.dp,
                 // ANZ <--
             )
@@ -281,6 +302,9 @@ fun RenderPlayerButton(
                     onClick = { viewModel.showSheet(Sheets.VideoZoom) },
                     onLongClick = { viewModel.resetVideoZoomAndPan() },
                     horizontalSpacing = MaterialTheme.padding.mediumSmall,
+                    // ANZ -->
+                    verticalSpacing = verticalSpacing,
+                    // ANZ <--
                 )
             }
         }

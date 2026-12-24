@@ -2,18 +2,14 @@ package eu.kanade.presentation.library.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,20 +18,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -51,11 +36,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.ui.library.LibraryItem
 import kotlinx.collections.immutable.toImmutableList
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.automirroredrounded.ArrowBack
+import mihon.icons.materialsymbols.rounded.Close
+import mihon.icons.materialsymbols.rounded.Delete
+import mihon.icons.materialsymbols.rounded.Edit
+import mihon.icons.materialsymbols.rounded.FilterList
 import tachiyomi.domain.library.model.LibraryFolder
 
 @OptIn(ExperimentalAnimationApi::class)
@@ -207,7 +197,7 @@ fun FolderOverlay(
                             if (selectedItems.isNotEmpty()) {
                                 IconButton(onClick = { selectedItems = emptySet() }) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Close,
+                                        imageVector = MaterialSymbols.Rounded.Close,
                                         contentDescription = "Clear",
                                     )
                                 }
@@ -218,14 +208,14 @@ fun FolderOverlay(
                                 )
                                 IconButton(onClick = { selectedItems = items.map { it.libraryAnime.id }.toSet() }) {
                                     Icon(
-                                        imageVector = Icons.Outlined.FilterList, // Replace with "Select All" if available
+                                        imageVector = MaterialSymbols.Rounded.FilterList, // Replace with "Select All" if available
                                         contentDescription = "Select all",
                                     )
                                 }
                             } else {
                                 IconButton(onClick = onDismiss) {
                                     Icon(
-                                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                        imageVector = MaterialSymbols.AutoMirroredRounded.ArrowBack,
                                         contentDescription = "Back",
                                     )
                                 }
@@ -238,14 +228,14 @@ fun FolderOverlay(
                                 )
                                 IconButton(onClick = { showRenameDialog = true }) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Edit,
+                                        imageVector = MaterialSymbols.Rounded.Edit,
                                         contentDescription = "Rename folder",
                                         tint = MaterialTheme.colorScheme.primary,
                                     )
                                 }
                                 IconButton(onClick = { showDeleteDialog = true }) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Delete,
+                                        imageVector = MaterialSymbols.Rounded.Delete,
                                         contentDescription = "Delete folder",
                                         tint = MaterialTheme.colorScheme.error,
                                     )
@@ -253,7 +243,7 @@ fun FolderOverlay(
                                 if (onClickFilter != null) {
                                     IconButton(onClick = onClickFilter) {
                                         Icon(
-                                            imageVector = Icons.Outlined.FilterList,
+                                            imageVector = MaterialSymbols.Rounded.FilterList,
                                             contentDescription = "Filter, Sort, Display, Group",
                                             tint = MaterialTheme.colorScheme.primary,
                                         )
@@ -272,7 +262,7 @@ fun FolderOverlay(
                         BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f, fill = false)
+                                .weight(1f, fill = false),
                         ) {
                             val containerHeight = constraints.maxHeight
 
@@ -295,10 +285,10 @@ fun FolderOverlay(
                                     selectedItems + it.id
                                 }
                             }
-                            
-                            val onClickContinueWatchingGrid: ((tachiyomi.domain.library.model.LibraryAnime) -> Unit)? = 
+
+                            val onClickContinueWatchingGrid: ((tachiyomi.domain.library.model.LibraryAnime) -> Unit)? =
                                 if (onClickContinueWatching != null) { it -> onClickContinueWatching(it) } else null
-                            
+
                             when (displayMode) {
                                 tachiyomi.domain.library.model.LibraryDisplayMode.List -> {
                                     LibraryList(
@@ -369,8 +359,8 @@ fun FolderOverlay(
                                 onMarkAsSeenClicked = { onMarkAsSeenClicked(items.filter { selectedItems.contains(it.libraryAnime.id) }) },
                                 onMarkAsUnseenClicked = { onMarkAsUnseenClicked(items.filter { selectedItems.contains(it.libraryAnime.id) }) },
                                 onFavoriteClicked = { onFavoriteClicked(items.filter { selectedItems.contains(it.libraryAnime.id) }) },
-                                onDownloadClicked = { action -> 
-                                    onDownloadClicked(items.filter { selectedItems.contains(it.libraryAnime.id) }, action) 
+                                onDownloadClicked = { action ->
+                                    onDownloadClicked(items.filter { selectedItems.contains(it.libraryAnime.id) }, action)
                                 },
                                 onDeleteClicked = { onDeleteAnimeClicked(items.filter { selectedItems.contains(it.libraryAnime.id) }) },
                                 onMigrateClicked = { /* Bulk migrate from folder? */ },

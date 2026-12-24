@@ -103,6 +103,7 @@
 
     <!-- Animiru -->
     <string name="tag">Tags</string>
+    <string name="filler">Filler</string>
     <string name="action_filter_fillermarked">Fillermarked</string>
     <string name="action_fillermark_episode">Fillermark episode</string>
     <string name="action_remove_fillermark_episode">Unfillermark episode</string>
@@ -149,8 +150,18 @@
     <string name="pref_incognito_watching_mode_extension_summary">Pause watching history for extension</string>
     <string name="pref_library_update_show_tab_badge_unseen">Show unseen count on Updates icon</string>
     <string name="pref_mark_duplicate_seen_episode_seen">Mark duplicate seen episode as seen</string>
-    <string name="pref_mark_duplicate_seen_episode_seen_existing">After watching a episode</string>
+    <string name="pref_mark_duplicate_seen_episode_seen_existing">After watching an episode</string>
     <string name="pref_mark_duplicate_seen_episode_seen_new">After fetching new episode</string>
+    <string name="pref_library_season">Season</string>
+    <string name="pref_update_seasons_refresh">Update seasons with episodes on refresh</string>
+    <string name="pref_update_seasons_update">Update seasons with episodes on library update</string>
+    <string name="pref_season_grouping">Season grouping</string>
+    <string name="pref_season_grouping_headers">Headers</string>
+    <string name="pref_season_grouping_tabs">Tabs</string>
+    <string name="pref_library_behavior">Library behavior</string>
+    <string name="pref_episode_behavior">Episode behavior</string>
+    <string name="pref_sync_anime_on_add">Sync anime when adding to library</string>
+    <string name="pref_sync_anime_on_add_description">Automatically fetches the metadata and episode list of a new anime when adding it to the library</string>
     <string name="action_display_unseen_badge">Unseen episodes</string>
     <string name="pref_update_library_anime_titles">Update library anime titles to match source</string>
     <string name="pref_update_library_anime_titles_summary">Warning: if an anime is renamed, it will be removed from the download queue (if present).</string>
@@ -177,6 +188,7 @@
     <string name="download_cache_renew_interval_info_anime">If set to "manual", either refresh each anime or using the "Reindex downloads" action in "Advanced"</string>
     <string name="pref_top_align_cover_summary_anime">Show the cover aligned to the top alongside anime info</string>
     <string name="pref_anime_info">Anime Info</string>
+    <string name="pref_category_timestamps">Timestamps</string>
 
         <!-- Discord section -->
     <string name="discord_download_button_anime">Watch on %s</string>
@@ -197,7 +209,6 @@
     <string name="pref_auto_update_anime_on_mark_seen">Update progress when marked as watched</string>
     <string name="pref_skip_seen_episodes">Skip episodes marked seen</string>
     <string name="pref_skip_filtered_episodes">Skip filtered episodes</string>
-    <string name="pref_skip_dupe_episodes">Skip duplicate episodes</string>
     <string name="pref_reset_player_flags">Reset per-series player settings</string>
     <string name="pref_reset_player_flags_summary">Resets skip intro length &amp; next episode airing of all series</string>
     <string name="pref_reset_player_flags_success">All player settings reset</string>
@@ -241,4 +252,109 @@
 
     <!-- WebView -->
     <string name="action_webview_close_tab">Close tab</string>
+
+    <!-- Interpolation -->
+    <string name="player_sheets_interpolation_title">Interpolation</string>
+    <string name="pref_interpolation_profile">Profile</string>
+    <string name="pref_interpolation_profile_summary">Optimized for content type</string>
+    <string name="pref_interpolation_target_fps">Target FPS</string>
+
+    <!-- Download Remux -->
+    <string name="pref_remux_subtitles_title">Embed subtitles into video (MKV)</string>
+    <string name="pref_remux_subtitles_summary">Muxes downloaded soft subtitles directly into the video container. Requires extra temporary disk space.</string>
+
+    <!-- Extension Stores -->
+    <string name="label_extension_stores">Extension stores</string>
+    <string name="action_add_repo_message_v2">Add additional extension stores or repos. Accepts index.pb, repo.json, or index.min.json URLs.</string>
+
+    <!-- Advanced Settings -->
+    <string name="pref_redact_sensitive_headers">Redact sensitive headers</string>
+    <string name="pref_redact_sensitive_headers_summary">Prevents sensitive HTTP headers like Authorization and Cookie from being logged to crash dumps.</string>
+
+    <!-- App Updates -->
+    <string name="downloading_with_progress">Downloading (%d%%)</string>
+    <string name="update_check_skip">Skip this version</string>
+    <string name="update_check_skip_title">Skip %s?</string>
+    <string name="update_check_skip_message">Updates often contain bug fixes and security improvements. You won\'t be reminded about this version again, but you\'ll still be notified when a newer one is released.</string>
+
+    <!-- Episode Display -->
+    <string name="episode_thumbnail_size">Thumbnail size</string>
+
+    <!-- Updates / History Filters -->
+    <string name="action_filter_excluded_scanlators">Filter excluded scanlators</string>
+    <string name="action_filter_unfinished_anime">Unfinished anime</string>
+    <string name="action_filter_unfinished_episode">Unfinished episode</string>
+    <string name="action_filter_non_library_entries">Non-library entries</string>
+
+    <!-- Comments -->
+    <string name="action_comments">Comments</string>
+
+    <!-- TV Backup Picker -->
+    <string name="backup_picker_empty">No backup files (.tachibk or .proto.gz) found. Place a backup in your Download or autobackup folder.</string>
+    <string name="backup_picker_grant_storage">Grant storage access</string>
+    <string name="backup_saved_to">Backup saved to %s</string>
+
+    <!-- Discord Social SDK -->
+    <string name="connections_discord_info_official">Connect your Discord account via official Discord OAuth2 (PKCE). Your tokens are stored locally and %s does not share them anywhere else.</string>
+    <string name="discord_oauth_connecting">Connecting with Discord…</string>
+
+    <!-- Anime Overflow -->
+    <string name="action_recommendations">Recommendations</string>
+    <string name="download_bookmarked">Bookmarked</string>
+
+    <!-- Themes -->
+    <string name="theme_taison" translatable="false">Taison</string>
+    <string name="theme_tokyonight">Tokyo Night</string>
+
+    <!-- Mihon Imports (Extensions & Updates) -->
+    <string name="ext_orphaned">Orphaned</string>
+    <string name="ext_content_warning_safe">Safe</string>
+    <string name="ext_content_warning_mixed">Mixed</string>
+    <string name="ext_content_warning_nsfw">18+</string>
+    <string name="ext_content_warning_mixed_description">Sources from this extension might contain both safe and 18+ content.</string>
+    <string name="ext_content_warning_nsfw_description">Sources from this extension are primarily focused on 18+ content.</string>
+    <string name="pref_filter_update_categories_details">Updates in excluded categories will not be shown even if they are also in any included categories.</string>
+
+    <!-- Downloads -->
+    <string name="download_wifi_only_queued_toast">Downloads are set to Wi-Fi only. Queued until Wi-Fi is connected.</string>
+
+    <!-- Appearance -->
+    <string name="pref_render_images_description">Render images in anime descriptions</string>
+
+    <!-- Advanced -->
+    <string name="pref_disallow_non_ascii_filenames">Disallow non-ASCII filenames</string>
+    <string name="pref_disallow_non_ascii_filenames_details">Ensures compatibility with certain storage media that don\'t support Unicode. When this is enabled, you\'ll need to manually rename source and anime folders by replacing non-ASCII characters with their lowercase UTF-8 hexadecimal representations. Episode files don\'t need to be renamed.</string>
+    <string name="pref_enable_episode_name_hash">Enable episode name hash suffix</string>
+    <string name="pref_enable_episode_name_hash_details">Ensures a unique hash suffix is added to episode names to prevent naming conflicts. If disabled, episodes with identical names cannot be downloaded.</string>
+
+    <!-- Tracking -->
+    <string name="pref_category_local_tracker">Local tracker</string>
+    <string name="pref_local_tracker_enabled">Enable local tracker</string>
+    <string name="pref_local_tracker_enabled_summary">Track progress, status, and ratings locally without an external service</string>
+    <string name="pref_tracking_sync_enhanced">Sync enhanced trackers</string>
+    <string name="pref_smart_sync_tracker">Smart tracker sync</string>
+    <string name="pref_smart_sync_tracker_summary">Skip refreshing trackers that are already marked as completed</string>
+
+    <!-- Browse -->
+    <string name="pref_allow_local_source_hidden_folders">Allow hidden folders in local source</string>
+    <string name="pref_allow_local_source_hidden_folders_summary">Show folders whose names start with a dot in the local source</string>
+
+    <!-- Downloads -->
+    <string name="pref_download_fillermarked_episodes">Download filler-marked episodes</string>
+    <string name="pref_download_fillermarked_episodes_summary">Include episodes marked as filler when downloading</string>
+
+    <!-- Incognito -->
+    <string name="pref_incognito_mode_extension_summary">Pauses watch history for this extension</string>
+
+    <!-- Torrent Server -->
+    <string name="pref_torrentserver_enable">Enable TorrServer</string>
+    <string name="pref_torrentserver_enable_summary">Allow streaming and downloading from torrent sources</string>
+
+    <!-- Player -->
+    <string name="pref_player_subtitle_invalid_lang">Invalid code: \"%s\"</string>
+    <string name="player_sheets_chapter_title_substitute_audio">Audio #%d</string>
+    <string name="player_sheets_chapter_title_substitute_subtitle">Subtitle #%d</string>
+    <string name="player_pref_subtitle_black_bars">Render on black bars</string>
+    <string name="player_pref_subtitle_black_bars_summary">Display subtitles on black bars when available</string>
+    <string name="player_pref_subtitle_system_fonts">Include system fonts</string>
 </resources>

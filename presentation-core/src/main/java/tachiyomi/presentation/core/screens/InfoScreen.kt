@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,8 +18,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,10 +34,11 @@ import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.Newspaper
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.util.secondaryItemAlpha
-import tachiyomi.presentation.core.util.tvFocusHighlight
 import tachiyomi.presentation.core.util.tvGlowFocusHighlight
 
 @Composable
@@ -51,6 +51,9 @@ fun InfoScreen(
     canAccept: Boolean = true,
     rejectText: String? = null,
     onRejectClick: (() -> Unit)? = null,
+    // ANZ -->
+    rejectAction: (@Composable RowScope.() -> Unit)? = null,
+    // ANZ <--
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val configuration = LocalConfiguration.current
@@ -115,14 +118,22 @@ fun InfoScreen(
                             Text(text = acceptText)
                         }
                         if (rejectText != null && onRejectClick != null) {
-                            OutlinedButton(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .tvGlowFocusHighlight(),
-                                onClick = onRejectClick,
+                            // ANZ -->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
                             ) {
-                                Text(text = rejectText)
+                                OutlinedButton(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .tvGlowFocusHighlight(),
+                                    onClick = onRejectClick,
+                                ) {
+                                    Text(text = rejectText)
+                                }
+                                rejectAction?.invoke(this)
                             }
+                            // ANZ <--
                         }
                     }
                 }
@@ -131,7 +142,10 @@ fun InfoScreen(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight(),
+                        .fillMaxHeight()
+                        // ANZ -->
+                        .verticalScroll(rememberScrollState()),
+                    // ANZ <--
                 ) {
                     content()
                 }
@@ -172,14 +186,22 @@ fun InfoScreen(
                         Text(text = acceptText)
                     }
                     if (rejectText != null && onRejectClick != null) {
-                        OutlinedButton(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .tvGlowFocusHighlight(),
-                            onClick = onRejectClick,
+                        // ANZ -->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
                         ) {
-                            Text(text = rejectText)
+                            OutlinedButton(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .tvGlowFocusHighlight(),
+                                onClick = onRejectClick,
+                            ) {
+                                Text(text = rejectText)
+                            }
+                            rejectAction?.invoke(this)
                         }
+                        // ANZ <--
                     }
                 }
             },
@@ -199,7 +221,9 @@ fun InfoScreen(
                     .verticalScroll(rememberScrollState())
                     .fillMaxWidth()
                     .padding(paddingValues)
-                    .padding(top = 48.dp)
+                    // ANZ -->
+                    .padding(top = 24.dp)
+                    // ANZ <--
                     .padding(horizontal = MaterialTheme.padding.medium),
             ) {
                 Icon(
@@ -232,7 +256,7 @@ fun InfoScreen(
 @Composable
 private fun InfoScaffoldPreview() {
     InfoScreen(
-        icon = Icons.Outlined.Newspaper,
+        icon = MaterialSymbols.Rounded.Newspaper,
         headingText = "Heading",
         subtitleText = "Subtitle",
         acceptText = "Accept",

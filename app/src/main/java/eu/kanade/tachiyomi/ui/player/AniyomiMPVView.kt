@@ -23,6 +23,8 @@ import android.os.Environment
 import android.util.AttributeSet
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
+import android.view.Surface
+import android.view.SurfaceHolder
 import animiru.feature.mpvfiles.MpvConfig
 import eu.kanade.tachiyomi.network.NetworkPreferences
 import eu.kanade.tachiyomi.ui.player.controls.components.panels.toColorHexString
@@ -33,6 +35,7 @@ import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
 import eu.kanade.tachiyomi.ui.player.settings.SubtitleAssOverride
 import eu.kanade.tachiyomi.ui.player.settings.SubtitlePreferences
 import eu.kanade.tachiyomi.ui.player.utils.Anime4KManager
+import eu.kanade.tachiyomi.util.system.findActivity
 import eu.kanade.tachiyomi.util.system.getDisplayRefreshRate
 import `is`.xyz.mpv.BaseMPVView
 import `is`.xyz.mpv.KeyMapping
@@ -53,6 +56,40 @@ class AniyomiMPVView(context: Context, attributes: AttributeSet?) : BaseMPVView(
     private val anime4kManager: Anime4KManager by injectLazy()
 
     var isExiting = false
+
+    // ANZ -->
+    private var pendingSurfaceFrameRate: Float? = null
+
+    fun applySurfaceFrameRate(targetFps: Float) {
+        pendingSurfaceFrameRate = targetFps
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val currentSurface = holder?.surface?.takeIf { it.isValid } ?: return
+        val normalized = if (targetFps > 0f) targetFps else 0f
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                currentSurface.setFrameRate(
+                    normalized,
+                    Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
+                    Surface.CHANGE_FRAME_RATE_ALWAYS,
+                )
+            } else {
+                currentSurface.setFrameRate(
+                    normalized,
+                    Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
+                )
+            }
+        }
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        super.surfaceCreated(holder)
+        pendingSurfaceFrameRate?.let { applySurfaceFrameRate(it) }
+        syncInterpolationDisplayFps(mpv, decoderPreferences, context)
+        if (decoderPreferences.smoothMotion().get()) {
+            (context.findActivity() as? PlayerActivity)?.scheduleDisplayFpsResync()
+        }
+    }
+    // ANZ <--
 
     private val optionNameRegex = Regex("""^(?:--)?([\w-]+)(?:=|$)""", RegexOption.MULTILINE)
     private val mpvOptionNames = optionNameRegex.findAll(advancedPreferences.mpvConf().get()).map {
@@ -124,8 +161,8 @@ class AniyomiMPVView(context: Context, attributes: AttributeSet?) : BaseMPVView(
         setSafeOptionString("profile", "fast")
         // ANZ -->
         reapplyConfOverFastProfile()
+        mpv?.setOptionString("hwdec", resolveInterpolationHwdec(decoderPreferences))
         // ANZ <--
-        mpv?.setOptionString("hwdec", if (decoderPreferences.tryHWDecoding().get()) "auto" else "no")
 
         val isHighQuality = decoderPreferences.highQualityScaling().get()
         val scaler = if (isHighQuality) "spline36" else "bilinear"
@@ -133,31 +170,15 @@ class AniyomiMPVView(context: Context, attributes: AttributeSet?) : BaseMPVView(
         setSafeOptionString("cscale", scaler)
         setSafeOptionString("dscale", scaler)
         setSafeOptionString("dither", if (isHighQuality) "fruit" else "no")
-
         // ANZ -->
-        val isSmoothMotion = decoderPreferences.smoothMotion().get()
-        if (isSmoothMotion) {
-            val detectedRefreshRate = context.getDisplayRefreshRate()
-            val fpsLimit = decoderPreferences.interpolationFPSLimit().get()
-            val targetFps = if (fpsLimit > 0) fpsLimit.toDouble() else detectedRefreshRate.toDouble()
-
-            mpv?.setOptionString("video-sync", "display-resample")
-            mpv?.setOptionString("interpolation", "yes")
-            mpv?.setOptionString("correct-pts", "yes")
-            mpv?.setOptionString("tscale", decoderPreferences.interpolationMode().get().value)
-            mpv?.setOptionString("display-fps", targetFps.toString())
-            mpv?.setOptionString("override-display-fps", targetFps.toString())
-            mpv?.setOptionString("gpu-dumb-mode", "no")
-        } else {
-            mpv?.setOptionString("video-sync", "audio")
-            mpv?.setOptionString("interpolation", "no")
-            mpv?.setOptionString("gpu-dumb-mode", "auto")
-        }
+        // Use fast bilinear swscale when CPU format=yuv420p runs so 2x-4x speed stays in sync
+        setSafeOptionString("sws-fast", "yes")
+        setSafeOptionString("sws-scaler", "fast-bilinear")
         // ANZ <--
 
-        if (decoderPreferences.useYUV420P().get()) {
-            mpv?.setOptionString("vf", "format=yuv420p")
-        }
+        // ANZ -->
+        applyInterpolation(mpv, decoderPreferences, context, this)
+        // ANZ <--
         mpv?.setOptionString("msg-level", "all=" + if (networkPreferences.verboseLogging().get()) "v" else "warn")
 
         mpv?.setPropertyBoolean("input-default-bindings", true)
@@ -172,9 +193,16 @@ class AniyomiMPVView(context: Context, attributes: AttributeSet?) : BaseMPVView(
         mpv?.setOptionString("aid", "no")
 
         // Limit demuxer cache since the defaults are too high for mobile devices
-        val cacheMegs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) 64 else 32
+        // ANZ -->
+        val preloadActive = playerPreferences.preloadNextEpisode().get()
+        val cacheMegs = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) 32 else 64
         setSafeOptionString("demuxer-max-bytes", "${cacheMegs * 1024 * 1024}")
         setSafeOptionString("demuxer-max-back-bytes", "${cacheMegs * 1024 * 1024}")
+        if (preloadActive) {
+            setSafeOptionString("prefetch-playlist", "yes")
+            setSafeOptionString("keep-open", "always")
+        }
+        // ANZ <--
 
         val screenshotDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
         screenshotDir.mkdirs()
@@ -210,7 +238,15 @@ class AniyomiMPVView(context: Context, attributes: AttributeSet?) : BaseMPVView(
     fun postInitOptions() {
         when (decoderPreferences.videoDebanding().get()) {
             Debanding.None -> {}
-            Debanding.CPU -> mpv?.setOptionString("vf", "gradfun=radius=12")
+            // ANZ -->
+            Debanding.CPU -> mpv?.setPropertyString(
+                "vf",
+                buildVFChain(
+                    decoderPreferences,
+                    bypassCpuDeband = playerPreferences.playerSpeed().get() > HIGH_SPEED_THRESHOLD,
+                ),
+            )
+            // ANZ <--
             Debanding.GPU -> mpv?.setOptionString("deband", "yes")
         }
 
@@ -220,18 +256,6 @@ class AniyomiMPVView(context: Context, attributes: AttributeSet?) : BaseMPVView(
                 mpv?.command("script-binding", "stats/display-stats-toggle")
                 mpv?.command("script-binding", "stats/display-page-$it")
             }
-        }
-        // ANZ <--
-
-        // ANZ -->
-        if (decoderPreferences.smoothMotion().get()) {
-            val detectedRefreshRate = context.getDisplayRefreshRate()
-            val fpsLimit = decoderPreferences.interpolationFPSLimit().get()
-            val targetFps = if (fpsLimit > 0) fpsLimit.toDouble() else detectedRefreshRate.toDouble()
-
-            mpv?.setPropertyDouble("display-fps", targetFps)
-            mpv?.setPropertyDouble("override-display-fps", targetFps)
-            mpv?.setPropertyString("gpu-dumb-mode", "no")
         }
         // ANZ <--
     }
@@ -279,19 +303,6 @@ class AniyomiMPVView(context: Context, attributes: AttributeSet?) : BaseMPVView(
         "pause" to MPV.mpvFormat.MPV_FORMAT_FLAG,
         "video-params/aspect" to MPV.mpvFormat.MPV_FORMAT_DOUBLE,
         "eof-reached" to MPV.mpvFormat.MPV_FORMAT_FLAG,
-
-        // ANZ -->
-        "interpolation" to MPV.mpvFormat.MPV_FORMAT_FLAG,
-        "video-sync" to MPV.mpvFormat.MPV_FORMAT_STRING,
-        "tscale" to MPV.mpvFormat.MPV_FORMAT_STRING,
-        "display-fps" to MPV.mpvFormat.MPV_FORMAT_DOUBLE,
-        "override-display-fps" to MPV.mpvFormat.MPV_FORMAT_DOUBLE,
-        "estimated-display-fps" to MPV.mpvFormat.MPV_FORMAT_DOUBLE,
-        "vo-delayed-frame-count" to MPV.mpvFormat.MPV_FORMAT_INT64,
-        "mistime" to MPV.mpvFormat.MPV_FORMAT_DOUBLE,
-        "gpu-dumb-mode" to MPV.mpvFormat.MPV_FORMAT_FLAG,
-        "current-vo" to MPV.mpvFormat.MPV_FORMAT_STRING,
-        // ANZ <--
 
         "user-data/aniyomi/show_text" to MPV.mpvFormat.MPV_FORMAT_STRING,
         "user-data/aniyomi/toggle_ui" to MPV.mpvFormat.MPV_FORMAT_STRING,

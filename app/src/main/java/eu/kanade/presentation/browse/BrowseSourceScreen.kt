@@ -10,10 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.HelpOutline
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -27,7 +23,6 @@ import androidx.compose.ui.unit.dp
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import eu.kanade.domain.ui.UiPreferences
-import eu.kanade.domain.ui.model.PanoramaMode
 import eu.kanade.presentation.anime.components.AnimeCover
 import eu.kanade.presentation.browse.components.BrowseSourceComfortableGrid
 import eu.kanade.presentation.browse.components.BrowseSourceCompactGrid
@@ -40,6 +35,10 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableSet
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.StateFlow
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.automirroredrounded.Help
+import mihon.icons.materialsymbols.rounded.Public
+import mihon.icons.materialsymbols.rounded.Refresh
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.domain.anime.model.Anime
 import tachiyomi.domain.library.model.LibraryDisplayMode
@@ -51,11 +50,10 @@ import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.EmptyScreenAction
-import tachiyomi.presentation.core.util.collectAsState as collectAsStatePref
 import tachiyomi.presentation.core.util.plus
-import tachiyomi.source.localanime.LocalAnimeSource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import tachiyomi.presentation.core.util.collectAsState as collectAsStatePref
 
 @Composable
 fun BrowseSourceContent(
@@ -121,17 +119,17 @@ fun BrowseSourceContent(
                     actions = persistentListOf(
                         EmptyScreenAction(
                             stringRes = MR.strings.action_retry,
-                            icon = Icons.Outlined.Refresh,
+                            icon = MaterialSymbols.Rounded.Refresh,
                             onClick = animeList::refresh,
                         ),
                         EmptyScreenAction(
                             stringRes = MR.strings.action_open_in_web_view,
-                            icon = Icons.Outlined.Public,
+                            icon = MaterialSymbols.Rounded.Public,
                             onClick = onWebViewClick,
                         ),
                         EmptyScreenAction(
                             stringRes = MR.strings.label_help,
-                            icon = Icons.AutoMirrored.Outlined.HelpOutline,
+                            icon = MaterialSymbols.AutoMirroredRounded.Help,
                             onClick = onHelpClick,
                         ),
                     ),
@@ -141,7 +139,7 @@ fun BrowseSourceContent(
                 val uiPreferences = remember { Injekt.get<UiPreferences>() }
                 val globalPanoramaState = uiPreferences.panoramaCover().collectAsStatePref()
                 val browseModeState = uiPreferences.browsePanoramaMode().collectAsStatePref()
-                
+
                 val globalPanorama = globalPanoramaState.value
                 val browseMode = browseModeState.value
                 val effectivePanorama = remember(globalPanorama, browseMode) { browseMode.resolve(globalPanorama) }
@@ -156,7 +154,7 @@ fun BrowseSourceContent(
                 val uiPreferences = remember { Injekt.get<UiPreferences>() }
                 val globalPanoramaState = uiPreferences.panoramaCover().collectAsStatePref()
                 val browseModeState = uiPreferences.browsePanoramaMode().collectAsStatePref()
-                
+
                 val globalPanorama = globalPanoramaState.value
                 val browseMode = browseModeState.value
                 val effectivePanorama = remember(globalPanorama, browseMode) { browseMode.resolve(globalPanorama) }
@@ -234,6 +232,9 @@ fun BrowseSourceScreen(
     selection: ImmutableList<Anime>,
     favoriteIds: ImmutableSet<Long>,
     entries: Int = 0,
+    // ANZ -->
+    onNavigateUp: () -> Unit = {},
+    // ANZ <--
 ) {
     if (source == null) {
         EmptyScreen(
@@ -248,7 +249,9 @@ fun BrowseSourceScreen(
             topBar = { scrollBehavior ->
                 AppBar(
                     title = source.name,
-                    navigateUp = {},
+                    // ANZ -->
+                    navigateUp = onNavigateUp,
+                    // ANZ <--
                     scrollBehavior = scrollBehavior,
                 )
             },

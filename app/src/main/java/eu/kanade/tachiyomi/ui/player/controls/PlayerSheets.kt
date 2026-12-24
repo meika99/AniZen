@@ -21,16 +21,14 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState as composeCollectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import dev.vivvvek.seeker.Segment
 import eu.kanade.tachiyomi.ui.player.Decoder
 import eu.kanade.tachiyomi.ui.player.Panels
+import eu.kanade.tachiyomi.ui.player.PlayerViewModel
 import eu.kanade.tachiyomi.ui.player.Sheets
 import eu.kanade.tachiyomi.ui.player.VideoTrack
-import kotlinx.collections.immutable.toImmutableList
-import kotlinx.collections.immutable.ImmutableList
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.AspectRatioItem
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.AspectRatioSheet
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.AudioTracksSheet
@@ -42,13 +40,21 @@ import eu.kanade.tachiyomi.ui.player.controls.components.sheets.QualitySheet
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.ScreenshotSheet
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.SubtitlesSheet
 import eu.kanade.tachiyomi.ui.player.controls.components.sheets.VideoZoomSheet
-import eu.kanade.tachiyomi.ui.player.PlayerViewModel
+import eu.kanade.tachiyomi.ui.player.controls.components.sheets.toFixed
+import eu.kanade.tachiyomi.ui.player.settings.AudioPreferences
 import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toPersistentList
+import tachiyomi.core.common.preference.deleteAndGet
+import tachiyomi.core.common.preference.minusAssign
+import tachiyomi.core.common.preference.plusAssign
 import tachiyomi.domain.custombuttons.model.CustomButton
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.InputStream
+import androidx.compose.runtime.collectAsState as composeCollectAsState
 
 @Composable
 fun PlayerSheets(
@@ -87,26 +93,6 @@ fun PlayerSheets(
     // Decoders sheet
     decoder: Decoder,
     onUpdateDecoder: (Decoder) -> Unit,
-
-    // Speed sheet
-    // ANZ -->
-    pitchCorrection: Boolean,
-    onPitchCorrectionChange: (Boolean) -> Unit,
-    speed: Float,
-    speedPresets: ImmutableList<Float>,
-    onSpeedChange: (Float) -> Unit,
-    onAddSpeedPreset: (Float) -> Unit,
-    onRemoveSpeedPreset: (Float) -> Unit,
-    onResetSpeedPresets: () -> Unit,
-    longPressSpeed: Float,
-    longPressSpeedPresets: ImmutableList<Float>,
-    onLongPressSpeedChange: (Float) -> Unit,
-    onAddLongPressSpeedPreset: (Float) -> Unit,
-    onRemoveLongPressSpeedPreset: (Float) -> Unit,
-    onResetLongPressSpeedPresets: () -> Unit,
-    onMakeDefaultSpeed: (Float) -> Unit,
-    onResetDefaultSpeed: () -> Unit,
-    // ANZ <--
 
     // More sheet
     sleepTimerTimeRemaining: Int,
@@ -198,14 +184,16 @@ fun PlayerSheets(
         Sheets.AspectRatios -> {
             val playerPreferences = remember { Injekt.get<PlayerPreferences>() }
             val customRatiosSet by playerPreferences.customAspectRatios().collectAsState()
-            val customRatios = customRatiosSet.mapNotNull { 
+            val customRatios = customRatiosSet.mapNotNull {
                 val parts = it.split("|")
                 if (parts.size == 2) {
                     val ratio = parts[1].toDoubleOrNull()
                     if (ratio != null) AspectRatioItem(parts[0], ratio, true) else null
-                } else null
+                } else {
+                    null
+                }
             }
-            
+
             val currentRatio = viewModel.videoAspectOverride.composeCollectAsState().value
 
             AspectRatioSheet(
@@ -248,23 +236,46 @@ fun PlayerSheets(
 
         Sheets.PlaybackSpeed -> {
             // ANZ -->
+            val playerPreferences = remember { Injekt.get<PlayerPreferences>() }
+            val audioPreferences = remember { Injekt.get<AudioPreferences>() }
+            val playbackSpeed by viewModel.playbackSpeed.composeCollectAsState()
+            val speedPresets by playerPreferences.speedPresets().collectAsState()
+            val longPressSpeed by playerPreferences.playerSpeedLongPress().collectAsState()
+            val longPressSpeedPresets by playerPreferences.longPressSpeedPresets().collectAsState()
+            val pitchCorrection by audioPreferences.enablePitchCorrection().collectAsState()
+            val sortedSpeedPresets = remember(speedPresets) {
+                speedPresets.map { it.toFloat() }.sorted().toPersistentList()
+            }
+            val sortedLongPressPresets = remember(longPressSpeedPresets) {
+                longPressSpeedPresets.map { it.toFloat() }.sorted().toPersistentList()
+            }
             PlaybackSpeedSheet(
                 pitchCorrection = pitchCorrection,
-                onPitchCorrectionChange = onPitchCorrectionChange,
-                speed = speed,
-                speedPresets = speedPresets,
-                onSpeedChange = onSpeedChange,
-                onAddSpeedPreset = onAddSpeedPreset,
-                onRemoveSpeedPreset = onRemoveSpeedPreset,
-                onResetPresets = onResetSpeedPresets,
+                onPitchCorrectionChange = {
+                    audioPreferences.enablePitchCorrection().set(it)
+                    viewModel.mpv.setPropertyBoolean("audio-pitch-correction", it)
+                },
+                speed = playbackSpeed ?: playerPreferences.playerSpeed().get(),
+                speedPresets = sortedSpeedPresets,
+                onSpeedChange = { viewModel.setSpeed(it.toFixed(2)) },
+                onPersistSpeed = { playerPreferences.playerSpeed().set(it.toFixed(2)) },
+                onAddSpeedPreset = { playerPreferences.speedPresets() += it.toFixed(2).toString() },
+                onRemoveSpeedPreset = { playerPreferences.speedPresets() -= it.toFixed(2).toString() },
+                onResetPresets = playerPreferences.speedPresets()::delete,
                 longPressSpeed = longPressSpeed,
-                longPressSpeedPresets = longPressSpeedPresets,
-                onLongPressSpeedChange = onLongPressSpeedChange,
-                onAddLongPressSpeedPreset = onAddLongPressSpeedPreset,
-                onRemoveLongPressSpeedPreset = onRemoveLongPressSpeedPreset,
-                onResetLongPressPresets = onResetLongPressSpeedPresets,
-                onMakeDefault = onMakeDefaultSpeed,
-                onResetDefault = onResetDefaultSpeed,
+                longPressSpeedPresets = sortedLongPressPresets,
+                onLongPressSpeedChange = { playerPreferences.playerSpeedLongPress().set(it.toFixed(2)) },
+                onAddLongPressSpeedPreset = { playerPreferences.longPressSpeedPresets() += it.toFixed(2).toString() },
+                onRemoveLongPressSpeedPreset = {
+                    playerPreferences.longPressSpeedPresets() -= it.toFixed(2).toString()
+                },
+                onResetLongPressPresets = playerPreferences.longPressSpeedPresets()::delete,
+                onMakeDefault = { playerPreferences.playerSpeed().set(it.toFixed(2)) },
+                onResetDefault = {
+                    val defaultSpeed = playerPreferences.playerSpeed().deleteAndGet().toFixed(2)
+                    playerPreferences.playerSpeedLongPress().delete()
+                    viewModel.setSpeed(defaultSpeed)
+                },
                 onDismissRequest = onDismissRequest,
             )
             // ANZ <--

@@ -8,7 +8,6 @@ import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
 import eu.kanade.core.preference.asState
 import eu.kanade.core.util.addOrRemove
-import eu.kanade.core.util.insertSeparators
 import eu.kanade.domain.episode.interactor.SetSeenStatus
 import eu.kanade.presentation.anime.components.EpisodeDownloadAction
 import eu.kanade.presentation.updates.UpdatesUiModel
@@ -17,8 +16,6 @@ import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.util.lang.toLocalDate
-import eu.kanade.tachiyomi.ui.player.loader.EpisodeLoader
-import eu.kanade.tachiyomi.ui.player.loader.HosterLoader
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.mutate
 import kotlinx.collections.immutable.persistentListOf
@@ -29,24 +26,41 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+// ANZ -->
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
+// ANZ <--
 import kotlinx.coroutines.flow.merge
+// ANZ -->
+import kotlinx.coroutines.flow.onEach
+// ANZ <--
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import logcat.LogPriority
+// ANZ -->
+import tachiyomi.core.common.preference.TriState
+// ANZ <--
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.anime.interactor.GetAnime
 import tachiyomi.domain.download.service.DownloadPreferences
+import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.episode.interactor.GetEpisode
+// ANZ -->
+import tachiyomi.domain.episode.interactor.GetExcludedScanlators
+// ANZ <--
 import tachiyomi.domain.episode.interactor.UpdateEpisode
 import tachiyomi.domain.episode.model.EpisodeUpdate
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.updates.interactor.GetUpdates
 import tachiyomi.domain.updates.model.UpdatesWithRelations
+// ANZ -->
+import tachiyomi.domain.updates.service.UpdatesPreferences
+// ANZ <--
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.time.ZonedDateTime
@@ -61,6 +75,11 @@ class UpdatesScreenModel(
     private val getAnime: GetAnime = Injekt.get(),
     private val getEpisode: GetEpisode = Injekt.get(),
     private val libraryPreferences: LibraryPreferences = Injekt.get(),
+    // ANZ -->
+    private val updatesPreferences: UpdatesPreferences = Injekt.get(),
+    private val getExcludedScanlators: GetExcludedScanlators = Injekt.get(),
+    private val getCategories: GetCategories = Injekt.get(),
+    // ANZ <--
     val snackbarHostState: SnackbarHostState = SnackbarHostState(),
     downloadPreferences: DownloadPreferences = Injekt.get(),
 ) : StateScreenModel<UpdatesScreenModel.State>(State()) {
@@ -82,10 +101,17 @@ class UpdatesScreenModel(
             combine(
                 getUpdates.subscribe(limit).distinctUntilChanged(),
                 downloadCache.changes,
-            ) { updates, _ -> updates }
-                .collectLatest { updates ->
-                    val items = withIOContext { updates.toUpdateItems() }
-                    val uiModels = withIOContext { items.toUiModel() }
+                // ANZ -->
+                getUpdatesItemPreferenceFlow().distinctUntilChanged(),
+            ) { updates, _, itemPreferences ->
+                val items = withIOContext {
+                    updates.toUpdateItems().applyFilters(itemPreferences)
+                }
+                val uiModels = withIOContext { items.toUiModel() }
+                items to uiModels
+            }
+                .collectLatest { (items, uiModels) ->
+                    // ANZ <--
                     mutableState.update {
                         it.copy(
                             isLoading = false,
@@ -101,7 +127,127 @@ class UpdatesScreenModel(
                 .catch { logcat(LogPriority.ERROR, it) }
                 .collect(this@UpdatesScreenModel::updateDownloadState)
         }
+
+        // ANZ -->
+        getUpdatesItemPreferenceFlow()
+            .map { prefs ->
+                listOf(
+                    prefs.filterUnread,
+                    prefs.filterDownloaded,
+                    prefs.filterStarted,
+                    prefs.filterBookmarked,
+                ).any { it != TriState.DISABLED } ||
+                    prefs.filterExcludedScanlators ||
+                    prefs.filterIncludedCategories.isNotEmpty() ||
+                    prefs.filterExcludedCategories.isNotEmpty()
+            }
+            .distinctUntilChanged()
+            .onEach { hasActive ->
+                mutableState.update { state ->
+                    state.copy(hasActiveFilters = hasActive)
+                }
+            }
+            .launchIn(screenModelScope)
+        // ANZ <--
     }
+
+    // ANZ -->
+    private suspend fun PersistentList<UpdatesItem>.applyFilters(
+        preferences: ItemPreferences,
+    ): PersistentList<UpdatesItem> {
+        val excludedByAnime = if (preferences.filterExcludedScanlators) {
+            this.map { it.update.animeId }.distinct().associateWith { animeId ->
+                getExcludedScanlators.await(animeId)
+            }
+        } else {
+            emptyMap()
+        }
+        val categoriesByAnime = if (
+            preferences.filterIncludedCategories.isNotEmpty() ||
+            preferences.filterExcludedCategories.isNotEmpty()
+        ) {
+            this.map { it.update.animeId }.distinct().associateWith { animeId ->
+                getCategories.await(animeId).map { it.id }.ifEmpty { listOf(0L) }
+            }
+        } else {
+            emptyMap()
+        }
+
+        return this.filter { item ->
+            val downloadedOk = when (preferences.filterDownloaded) {
+                TriState.DISABLED -> true
+                TriState.ENABLED_IS -> item.downloadStateProvider() == Download.State.DOWNLOADED
+                TriState.ENABLED_NOT -> item.downloadStateProvider() != Download.State.DOWNLOADED
+            }
+            val unreadOk = when (preferences.filterUnread) {
+                TriState.DISABLED -> true
+                TriState.ENABLED_IS -> !item.update.seen
+                TriState.ENABLED_NOT -> item.update.seen
+            }
+            val startedOk = when (preferences.filterStarted) {
+                TriState.DISABLED -> true
+                TriState.ENABLED_IS -> !item.update.seen && item.update.lastSecondSeen > 0L
+                TriState.ENABLED_NOT -> item.update.seen || item.update.lastSecondSeen == 0L
+            }
+            val bookmarkedOk = when (preferences.filterBookmarked) {
+                TriState.DISABLED -> true
+                TriState.ENABLED_IS -> item.update.bookmark
+                TriState.ENABLED_NOT -> !item.update.bookmark
+            }
+            val scanlatorOk = if (preferences.filterExcludedScanlators) {
+                val excluded = excludedByAnime[item.update.animeId].orEmpty()
+                item.update.scanlator !in excluded
+            } else {
+                true
+            }
+            val categoryOk = if (
+                preferences.filterIncludedCategories.isNotEmpty() ||
+                preferences.filterExcludedCategories.isNotEmpty()
+            ) {
+                val animeCategories = categoriesByAnime[item.update.animeId].orEmpty()
+                val excludedMatch = animeCategories.any { it in preferences.filterExcludedCategories }
+                val includedMatch = preferences.filterIncludedCategories.isEmpty() ||
+                    animeCategories.any { it in preferences.filterIncludedCategories }
+                !excludedMatch && includedMatch
+            } else {
+                true
+            }
+            downloadedOk && unreadOk && startedOk && bookmarkedOk && scanlatorOk && categoryOk
+        }.toPersistentList()
+    }
+
+    private fun getUpdatesItemPreferenceFlow(): Flow<ItemPreferences> {
+        return combine(
+            updatesPreferences.filterDownloaded().changes(),
+            updatesPreferences.filterUnread().changes(),
+            updatesPreferences.filterStarted().changes(),
+            updatesPreferences.filterBookmarked().changes(),
+            updatesPreferences.filterExcludedScanlators().changes(),
+            updatesPreferences.filterIncludedCategories().changes(),
+            updatesPreferences.filterExcludedCategories().changes(),
+        ) { array ->
+            ItemPreferences(
+                filterDownloaded = array[0] as TriState,
+                filterUnread = array[1] as TriState,
+                filterStarted = array[2] as TriState,
+                filterBookmarked = array[3] as TriState,
+                filterExcludedScanlators = array[4] as Boolean,
+                filterIncludedCategories = (array[5] as Set<*>).mapNotNull { it.toString().toLongOrNull() }.toSet(),
+                filterExcludedCategories = (array[6] as Set<*>).mapNotNull { it.toString().toLongOrNull() }.toSet(),
+            )
+        }
+    }
+
+    private data class ItemPreferences(
+        val filterDownloaded: TriState,
+        val filterUnread: TriState,
+        val filterStarted: TriState,
+        val filterBookmarked: TriState,
+        val filterExcludedScanlators: Boolean,
+        val filterIncludedCategories: Set<Long>,
+        val filterExcludedCategories: Set<Long>,
+    )
+    // ANZ <--
 
     private fun List<UpdatesWithRelations>.toUpdateItems(): PersistentList<UpdatesItem> {
         return this
@@ -286,10 +432,11 @@ class UpdatesScreenModel(
      */
     fun bookmarkUpdates(updates: List<UpdatesItem>, bookmark: Boolean) {
         screenModelScope.launchIO {
+            // ANZ -->
             updates
-                .filterNot { it.update.bookmark == bookmark }
                 .map { EpisodeUpdate(id = it.update.episodeId, bookmark = bookmark) }
                 .let { updateEpisode.awaitAll(it) }
+            // ANZ <--
         }
         toggleAllSelection(false)
     }
@@ -483,6 +630,12 @@ class UpdatesScreenModel(
         mutableState.update { it.copy(dialog = dialog) }
     }
 
+    // ANZ -->
+    fun showFilterDialog() {
+        setDialog(Dialog.FilterSheet)
+    }
+    // ANZ <--
+
     fun toggleExpandedState(key: String) {
         mutableState.update {
             val newExpandedState = it.expandedState.toMutableSet().apply {
@@ -504,6 +657,9 @@ class UpdatesScreenModel(
         val uiModels: List<UpdatesUiModel> = emptyList(),
         val expandedState: Set<String> = emptySet(),
         val dialog: Dialog? = null,
+        // ANZ -->
+        val hasActiveFilters: Boolean = false,
+        // ANZ <--
     ) {
         val selected = items.filter { it.selected }
         val selectionMode = selected.isNotEmpty()
@@ -517,6 +673,9 @@ class UpdatesScreenModel(
             val animeId: Long,
             val sourceId: Long,
         ) : Dialog
+        // ANZ -->
+        data object FilterSheet : Dialog
+        // ANZ <--
     }
 
     sealed interface Event {

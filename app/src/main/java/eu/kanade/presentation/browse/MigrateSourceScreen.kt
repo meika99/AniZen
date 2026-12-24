@@ -11,64 +11,57 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.material.icons.outlined.NewReleases
-import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CornerSize
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.platform.LocalLayoutDirection
-import eu.kanade.domain.ui.ContainerStyle
-import eu.kanade.domain.ui.UiPreferences
-import tachiyomi.presentation.core.util.collectAsState
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import eu.kanade.domain.source.interactor.SetMigrateSorting
+import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.anime.components.BottomMenuButton
 import eu.kanade.presentation.browse.components.BaseSourceItem
 import eu.kanade.presentation.browse.components.SourceIcon
-import eu.kanade.presentation.components.SourcesSearchBox
 import eu.kanade.presentation.components.SOURCE_SEARCH_BOX_HEIGHT
+import eu.kanade.presentation.components.SourcesSearchBox
 import eu.kanade.presentation.util.animateItemFastScroll
 import eu.kanade.tachiyomi.ui.browse.migration.sources.MigrateSourceScreenModel
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import kotlinx.collections.immutable.ImmutableList
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.ArrowDownward
+import mihon.icons.materialsymbols.rounded.ArrowUpward
+import mihon.icons.materialsymbols.rounded.Deselect
+import mihon.icons.materialsymbols.rounded.Keep
+import mihon.icons.materialsymbols.rounded.Numbers
+import mihon.icons.materialsymbols.rounded.SelectAll
+import mihon.icons.materialsymbols.rounded.SortByAlpha
+import mihon.icons.materialsymbols.rounded.Verified
 import tachiyomi.domain.source.model.Source
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.sy.SYMR
@@ -80,8 +73,12 @@ import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.icons.FlagEmoji
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.LoadingScreen
+import tachiyomi.presentation.core.theme.header
+import tachiyomi.presentation.core.util.collectAsState
 import tachiyomi.presentation.core.util.isScrollingUp
 import tachiyomi.presentation.core.util.secondaryItemAlpha
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 @Composable
 fun MigrateSourceScreen(
@@ -150,9 +147,11 @@ private fun MigrateSourceList(
     onMigrate: () -> Unit,
 ) {
     val uiPreferences = remember { Injekt.get<UiPreferences>() }
-    val containerStyles by uiPreferences.containerStyles().collectAsState()
-    val useContainer = remember(containerStyles) { ContainerStyle.BROWSE in containerStyles }
-    
+    // ANZ -->
+    val tachiStyle by uiPreferences.tachiStyle().collectAsState()
+    val useContainer = !tachiStyle
+    // ANZ <--
+
     val lazyListState = rememberLazyListState()
 
     BackHandler(enabled = !state.searchQuery.isNullOrBlank()) {
@@ -169,7 +168,9 @@ private fun MigrateSourceList(
             state = lazyListState,
             contentPadding = PaddingValues(
                 start = contentPadding.calculateStartPadding(LocalLayoutDirection.current),
-                top = searchBoxHeight,
+                // ANZ -->
+                top = searchBoxHeight + 48.dp,
+                // ANZ <--
                 end = contentPadding.calculateEndPadding(LocalLayoutDirection.current),
                 bottom = contentPadding.calculateBottomPadding() + if (state.selectionMode) 80.dp else 0.dp,
             ),
@@ -230,19 +231,64 @@ private fun MigrateSourceList(
             exit = androidx.compose.animation.shrinkVertically(),
             modifier = Modifier
                 .fillMaxWidth()
-                .align(Alignment.TopCenter)
+                .align(Alignment.TopCenter),
         ) {
-            SourcesSearchBox(
-                searchQuery = state.searchQuery,
-                onChangeSearchQuery = onChangeSearchQuery,
-                placeholderText = stringResource(MR.strings.action_search_for_source),
+            // ANZ -->
+            Column(
                 modifier = Modifier
-                    .background(MaterialTheme.colorScheme.background)
-                    .padding(
-                        horizontal = MaterialTheme.padding.medium,
-                        vertical = MaterialTheme.padding.small,
-                    ),
-            )
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = MaterialTheme.padding.medium),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(MR.strings.migration_selection_prompt),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.header,
+                    )
+
+                    IconButton(onClick = onToggleSortingMode) {
+                        when (sortingMode) {
+                            SetMigrateSorting.Mode.ALPHABETICAL -> Icon(
+                                MaterialSymbols.Rounded.SortByAlpha,
+                                contentDescription = stringResource(MR.strings.action_sort_alpha),
+                            )
+                            SetMigrateSorting.Mode.TOTAL -> Icon(
+                                MaterialSymbols.Rounded.Numbers,
+                                contentDescription = stringResource(MR.strings.action_sort_count),
+                            )
+                        }
+                    }
+                    IconButton(onClick = onToggleSortingDirection) {
+                        when (sortingDirection) {
+                            SetMigrateSorting.Direction.ASCENDING -> Icon(
+                                MaterialSymbols.Rounded.ArrowUpward,
+                                contentDescription = stringResource(MR.strings.action_asc),
+                            )
+                            SetMigrateSorting.Direction.DESCENDING -> Icon(
+                                MaterialSymbols.Rounded.ArrowDownward,
+                                contentDescription = stringResource(MR.strings.action_desc),
+                            )
+                        }
+                    }
+                }
+                SourcesSearchBox(
+                    searchQuery = state.searchQuery,
+                    onChangeSearchQuery = onChangeSearchQuery,
+                    placeholderText = stringResource(MR.strings.action_search_for_source),
+                    modifier = Modifier
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(
+                            horizontal = MaterialTheme.padding.medium,
+                            vertical = MaterialTheme.padding.small,
+                        ),
+                )
+            }
+            // ANZ <--
         }
 
         MigrateBottomActionMenu(
@@ -256,6 +302,7 @@ private fun MigrateSourceList(
         )
     }
 }
+
 @Composable
 private fun MigrateBottomActionMenu(
     visible: Boolean,
@@ -275,8 +322,7 @@ private fun MigrateBottomActionMenu(
             modifier = modifier,
             shape = MaterialTheme.shapes.large.copy(bottomEnd = CornerSize(0.dp), bottomStart = CornerSize(0.dp)),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        )
- {
+        ) {
             Row(
                 modifier = Modifier
                     .windowInsetsPadding(
@@ -287,35 +333,41 @@ private fun MigrateBottomActionMenu(
             ) {
                 BottomMenuButton(
                     title = stringResource(MR.strings.migrate),
-                    icon = Icons.Outlined.Checklist,
+                    // ANZ -->
+                    icon = MaterialSymbols.Rounded.SelectAll,
+                    // ANZ <--
                     toConfirm = false,
                     onLongClick = {},
                     onClick = onMigrate,
                 )
                 BottomMenuButton(
                     title = stringResource(MR.strings.action_select_all),
-                    icon = Icons.Outlined.SelectAll,
+                    icon = MaterialSymbols.Rounded.SelectAll,
                     toConfirm = false,
                     onLongClick = {},
                     onClick = onSelectAll,
                 )
                 BottomMenuButton(
                     title = stringResource(SYMR.strings.select_none),
-                    icon = Icons.Outlined.Checklist,
+                    // ANZ -->
+                    icon = MaterialSymbols.Rounded.Deselect,
+                    // ANZ <--
                     toConfirm = false,
                     onLongClick = {},
                     onClick = onSelectNone,
                 )
                 BottomMenuButton(
                     title = stringResource(SYMR.strings.match_enabled_sources),
-                    icon = Icons.Outlined.NewReleases,
+                    // ANZ -->
+                    icon = MaterialSymbols.Rounded.Verified,
+                    // ANZ <--
                     toConfirm = false,
                     onLongClick = {},
                     onClick = onMatchEnabled,
                 )
                 BottomMenuButton(
                     title = stringResource(SYMR.strings.match_pinned_sources),
-                    icon = Icons.Outlined.PushPin,
+                    icon = MaterialSymbols.Rounded.Keep,
                     toConfirm = false,
                     onLongClick = {},
                     onClick = onMatchPinned,

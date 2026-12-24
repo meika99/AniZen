@@ -1,9 +1,6 @@
 package eu.kanade.domain.ui.model
 
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CallToAction
-import androidx.compose.material.icons.outlined.DateRange
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.util.Tab
 import eu.kanade.tachiyomi.R
@@ -16,6 +13,8 @@ import eu.kanade.tachiyomi.ui.updates.UpdatesTab
 import kotlinx.collections.immutable.*
 import mihon.feature.airingschedule.AiringScheduleTab
 import tachiyomi.i18n.MR
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.CalendarMonth
 
 sealed interface NavAction {
     val requiresConfirmation: Boolean get() = false
@@ -23,32 +22,32 @@ sealed interface NavAction {
     val isDangerous: Boolean get() = false
 
     data object Default : NavAction
-    
+
     data object OpenExtensions : NavAction {
         override val cooldownMs = 1000L
     }
-    
+
     data object OpenSettings : NavAction
-    
+
     data object ClearHistory : NavAction {
         override val requiresConfirmation = true
         override val isDangerous = true
         override val cooldownMs = 5000L
     }
-    
+
     data object RefreshUpdates : NavAction {
         override val cooldownMs = 10000L
     }
-    
+
     data object OpenDownloads : NavAction
-    
+
     data object GlobalSearch : NavAction
-    
+
     data class CustomRoute(val route: String) : NavAction
-    
+
     companion object {
         val ALL = listOf(
-            Default, OpenExtensions, OpenSettings, ClearHistory, 
+            Default, OpenExtensions, OpenSettings, ClearHistory,
             RefreshUpdates, OpenDownloads, GlobalSearch
         )
     }
@@ -121,10 +120,10 @@ object NavConfigSerializer {
             val version = parts[0].removePrefix("v").toInt()
             val visible = parts[1].split(",").filter { it.isNotBlank() }
             val hidden = parts[2].split(",").filter { it.isNotBlank() }
-            
+
             val allItems = NavItem.entries.map { it.id }.toSet()
             if (visible.any { it !in allItems } || hidden.any { it !in allItems }) return null
-            
+
             val behaviorMap = mutableMapOf<String, NavBehavior>()
             if (parts.size >= 4) {
                 parts[3].split(";").filter { it.isNotBlank() }.forEach { entry ->
@@ -141,7 +140,7 @@ object NavConfigSerializer {
                     }
                 }
             }
-            
+
             val config = NavConfig(version, visible.toImmutableList(), hidden.toImmutableList(), behaviorMap.toImmutableMap())
             NavMigrator.migrate(config)
         } catch (e: Exception) {
@@ -200,7 +199,7 @@ object NavConfigValidator {
                 if (visible.size < MAX_BOTTOM_TABS) visible.add(id) else hidden.add(id)
             }
         }
-        
+
         // Prevent missing tabs from completely vanishing from the UI
         ALL_STANDARD_TABS.forEach { id ->
             if (!visible.contains(id) && !hidden.contains(id)) {
@@ -225,8 +224,8 @@ object NavConfigValidator {
         }
 
         return NavConfig(
-            version = NavConfig.CURRENT_VERSION, 
-            visibleTabs = visible.toImmutableList(), 
+            version = NavConfig.CURRENT_VERSION,
+            visibleTabs = visible.toImmutableList(),
             hiddenTabs = hidden.toImmutableList(),
             behaviorMap = config.behaviorMap
         )
@@ -259,20 +258,20 @@ enum class NavItem(
     val iconVector: ImageVector? = null,
     val behavior: NavBehavior = NavBehavior()
 ) {
-    LIBRARY("library", MR.strings.label_library, LibraryTab, R.drawable.anim_library_enter, R.drawable.ic_animelibrary_outline_24dp),
+    LIBRARY("library", MR.strings.label_library, LibraryTab, R.drawable.animated_library, R.drawable.ic_animelibrary_outline_24dp),
     FEED("feed", MR.strings.feed, FeedTab, R.drawable.ic_dynamic_feed_24dp, R.drawable.ic_dynamic_feed_24dp),
-    UPDATES("updates", MR.strings.label_recent_updates, UpdatesTab, R.drawable.anim_updates_enter, R.drawable.ic_updates_outline_24dp),
-    HISTORY("history", MR.strings.history, HistoryTab, R.drawable.anim_history_enter, R.drawable.ic_progress_clock_24dp),
+    UPDATES("updates", MR.strings.label_recent_updates, UpdatesTab, R.drawable.animated_updates, R.drawable.ic_updates_outline_24dp),
+    HISTORY("history", MR.strings.history, HistoryTab, R.drawable.animated_history, R.drawable.ic_progress_clock_24dp),
     SCHEDULE(
         "schedule",
         MR.strings.label_schedule_short,
         AiringScheduleTab,
         R.drawable.ic_progress_clock_24dp,
         R.drawable.ic_progress_clock_24dp,
-        Icons.Outlined.DateRange,
+        MaterialSymbols.Rounded.CalendarMonth,
     ),
-    BROWSE("browse", MR.strings.browse, BrowseTab, R.drawable.anim_browse_enter, R.drawable.ic_browse_filled_24dp),
-    MORE("more", MR.strings.label_more, MoreTab, R.drawable.anim_more_enter, R.drawable.ic_overflow_24dp);
+    BROWSE("browse", MR.strings.browse, BrowseTab, R.drawable.animated_browse_enter, R.drawable.ic_browse_filled_24dp),
+    MORE("more", MR.strings.label_more, MoreTab, R.drawable.animated_more_enter, R.drawable.ic_overflow_24dp);
 
     companion object {
         fun fromId(id: String): NavItem? = entries.find { it.id == id }

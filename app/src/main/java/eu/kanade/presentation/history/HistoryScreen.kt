@@ -4,35 +4,27 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material.icons.outlined.Panorama
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+// ANZ -->
+import androidx.compose.material3.LocalContentColor
+// ANZ <--
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.PreviewLightDark
-import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
-import eu.kanade.domain.ui.ContainerStyle
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.domain.ui.model.PanoramaMode
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.AppBarTitle
-import eu.kanade.presentation.components.PanoramaModeToggle
 import eu.kanade.presentation.components.SearchToolbar
 import eu.kanade.presentation.components.relativeDateText
 import eu.kanade.presentation.history.components.HistoryItem
-import eu.kanade.presentation.theme.TachiyomiPreviewTheme
 import eu.kanade.tachiyomi.ui.history.HistoryScreenModel
 import kotlinx.collections.immutable.persistentListOf
 import tachiyomi.domain.history.model.HistoryWithRelations
@@ -44,10 +36,12 @@ import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.LoadingScreen
-import tachiyomi.presentation.core.util.collectAsState as collectAsStatePref
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import java.time.LocalDate
+import tachiyomi.presentation.core.util.collectAsState as collectAsStatePref
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.DeleteSweep
+import mihon.icons.materialsymbols.rounded.FilterList
 
 @Composable
 fun HistoryScreen(
@@ -57,13 +51,23 @@ fun HistoryScreen(
     onClickCover: (animeId: Long) -> Unit,
     onClickResume: (animeId: Long, episodeId: Long) -> Unit,
     onDialogChange: (HistoryScreenModel.Dialog?) -> Unit,
+    // ANZ -->
+    onClickFavorite: (animeId: Long) -> Unit = {},
+    onFilterClicked: () -> Unit = {},
+    hasActiveFilters: Boolean = false,
+    usePanoramaCover: Boolean = false,
+    // ANZ <--
     navigateUp: (() -> Unit)?,
     searchQuery: String? = null,
 ) {
     val uiPreferences = remember { Injekt.get<UiPreferences>() }
     val globalPanorama by uiPreferences.panoramaCover().collectAsStatePref() as State<Boolean>
     val historyMode by uiPreferences.historyPanoramaMode().collectAsStatePref() as State<PanoramaMode>
-    val effectivePanorama = remember(globalPanorama, historyMode) { historyMode.resolve(globalPanorama) }
+    // ANZ -->
+    val effectivePanorama = remember(globalPanorama, historyMode, usePanoramaCover) {
+        usePanoramaCover || historyMode.resolve(globalPanorama)
+    }
+    // ANZ <--
 
     Scaffold(
         topBar = { scrollBehavior ->
@@ -72,21 +76,23 @@ fun HistoryScreen(
                 searchQuery = searchQuery,
                 onChangeSearchQuery = onSearchQueryChange,
                 actions = {
-                    val panoramaMode by uiPreferences.historyPanoramaMode().collectAsStatePref() as State<PanoramaMode>
-                    PanoramaModeToggle(
-                        panoramaMode = panoramaMode,
-                        globalPanorama = globalPanorama,
-                        onPanoramaModeChange = { next ->
-                            uiPreferences.historyPanoramaMode().set(next)
-                        },
-                    )
                     AppBarActions(
                         persistentListOf<AppBar.AppBarAction>().builder()
                             .apply {
+                                // ANZ -->
+                                add(
+                                    AppBar.Action(
+                                        title = stringResource(MR.strings.action_filter),
+                                        icon = MaterialSymbols.Rounded.FilterList,
+                                        iconTint = if (hasActiveFilters) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                                        onClick = onFilterClicked,
+                                    ),
+                                )
+                                // ANZ <--
                                 add(
                                     AppBar.Action(
                                         title = stringResource(MR.strings.pref_clear_history),
-                                        icon = Icons.Outlined.DeleteSweep,
+                                        icon = MaterialSymbols.Rounded.DeleteSweep,
                                         onClick = {
                                             onDialogChange(HistoryScreenModel.Dialog.DeleteAll)
                                         },
@@ -123,6 +129,9 @@ fun HistoryScreen(
                     onClickCover = { history -> onClickCover(history.animeId) },
                     onClickResume = { history -> onClickResume(history.animeId, history.episodeId) },
                     onClickDelete = { item -> onDialogChange(HistoryScreenModel.Dialog.Delete(item)) },
+                    // ANZ -->
+                    onClickFavorite = { history -> onClickFavorite(history.animeId) },
+                    // ANZ <--
                     usePanorama = effectivePanorama,
                 )
             }
@@ -137,11 +146,16 @@ private fun HistoryScreenContent(
     onClickCover: (HistoryWithRelations) -> Unit,
     onClickResume: (HistoryWithRelations) -> Unit,
     onClickDelete: (HistoryWithRelations) -> Unit,
+    // ANZ -->
+    onClickFavorite: (HistoryWithRelations) -> Unit,
+    // ANZ <--
     usePanorama: Boolean,
 ) {
     val uiPreferences = remember { Injekt.get<UiPreferences>() }
-    val containerStyles by uiPreferences.containerStyles().collectAsStatePref() as State<Set<String>>
-    val useContainer = remember(containerStyles) { eu.kanade.domain.ui.ContainerStyle.HISTORY in containerStyles }
+    // ANZ -->
+    val tachiStyle by uiPreferences.tachiStyle().collectAsStatePref() as State<Boolean>
+    val useContainer = !tachiStyle
+    // ANZ <--
 
     FastScrollLazyColumn(
         contentPadding = contentPadding,
@@ -149,7 +163,15 @@ private fun HistoryScreenContent(
         if (useContainer) {
             items(
                 items = history,
-                key = { "history-${it.hashCode()}" },
+                // ANZ -->
+                key = {
+                    // ANZ
+                    when (it) {
+                        is HistoryUiModel.Header -> "history-header-${it.date}"
+                        is HistoryUiModel.Item -> "history-item-${it.item.id}"
+                    }
+                },
+                // ANZ <--
                 contentType = {
                     when (it) {
                         is HistoryUiModel.Header -> "history_header"
@@ -180,6 +202,9 @@ private fun HistoryScreenContent(
                                     onClickCover = { onClickCover(model.item) },
                                     onClickResume = { onClickResume(model.item) },
                                     onClickDelete = { onClickDelete(model.item) },
+                                    // ANZ -->
+                                    onClickFavorite = { onClickFavorite(model.item) },
+                                    // ANZ <--
                                     usePanorama = usePanorama,
                                 )
                             }
@@ -190,8 +215,21 @@ private fun HistoryScreenContent(
         } else {
             items(
                 items = history,
-                key = { "history-${it.hashCode()}" },
-                contentType = { "history" },
+                // ANZ -->
+                key = {
+                    // ANZ
+                    when (it) {
+                        is HistoryUiModel.Header -> "history-header-${it.date}"
+                        is HistoryUiModel.Item -> "history-item-${it.item.id}"
+                    }
+                },
+                contentType = {
+                    when (it) {
+                        is HistoryUiModel.Header -> "history_header"
+                        is HistoryUiModel.Item -> "history_item"
+                    }
+                },
+                // ANZ <--
             ) { model ->
                 when (model) {
                     is HistoryUiModel.Header -> {
@@ -207,6 +245,9 @@ private fun HistoryScreenContent(
                             onClickCover = { onClickCover(model.item) },
                             onClickResume = { onClickResume(model.item) },
                             onClickDelete = { onClickDelete(model.item) },
+                            // ANZ -->
+                            onClickFavorite = { onClickFavorite(model.item) },
+                            // ANZ <--
                             usePanorama = usePanorama,
                         )
                     }

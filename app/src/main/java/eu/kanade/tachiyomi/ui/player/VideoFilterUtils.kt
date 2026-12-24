@@ -17,8 +17,13 @@
 
 package eu.kanade.tachiyomi.ui.player
 
+import android.content.Context
 import eu.kanade.tachiyomi.ui.player.settings.DecoderPreferences
 import eu.kanade.tachiyomi.ui.player.utils.Anime4KManager
+import eu.kanade.tachiyomi.util.system.findActivity
+import eu.kanade.tachiyomi.util.system.getDisplayRefreshRate
+import eu.kanade.tachiyomi.util.system.resetRefreshRate
+import eu.kanade.tachiyomi.util.system.setTargetRefreshRate
 import `is`.xyz.mpv.MPV
 import logcat.LogPriority
 import logcat.logcat
@@ -56,14 +61,17 @@ fun applyDebandSetting(mpv: MPV?, setting: DebandSettings, value: Int) {
 }
 // ANZ <--
 
-fun buildVFChain(decoderPreferences: DecoderPreferences): String {
-    val useYuv420p = decoderPreferences.useYUV420P().get()
-
-    return if (useYuv420p) {
-        "format=yuv420p"
-    } else {
-        ""
+fun buildVFChain(decoderPreferences: DecoderPreferences, bypassCpuDeband: Boolean = false): String {
+    // ANZ -->
+    val filters = mutableListOf<String>()
+    if (decoderPreferences.useYUV420P().get()) {
+        filters.add("format=yuv420p")
     }
+    if (!bypassCpuDeband && decoderPreferences.videoDebanding().get() == Debanding.CPU) {
+        filters.add("@deband:gradfun=radius=12")
+    }
+    return filters.joinToString(",")
+    // ANZ <--
 }
 
 // ANZ -->
@@ -140,6 +148,86 @@ fun applyAnime4K(mpv: MPV?, prefs: DecoderPreferences, manager: Anime4KManager, 
         } else {
             mpv?.setPropertyString("glsl-shaders", "")
         }
+    }
+}
+
+// ANZ -->
+internal const val HIGH_SPEED_THRESHOLD = 1.25f
+
+fun resolveInterpolationHwdec(prefs: DecoderPreferences): String {
+    if (!prefs.tryHWDecoding().get()) return "no"
+    // vo=gpu renders MediaCodec frames into an internal OpenGL FBO before tscale blending.
+    // vo=gpu-next consumes SurfaceTexture buffers via libplacebo, where copy-back avoids stalls.
+    return if (prefs.smoothMotion().get() && prefs.gpuNext().get()) {
+        "mediacodec-copy"
+    } else {
+        "mediacodec,mediacodec-copy"
+    }
+}
+
+fun syncInterpolationDisplayFps(mpv: MPV?, prefs: DecoderPreferences, context: Context?) {
+    if (mpv == null) return
+    if (prefs.smoothMotion().get()) {
+        val activeDisplayFps = context?.getDisplayRefreshRate()?.toDouble() ?: return
+        if (mpv.getPropertyDouble("display-fps-override") != activeDisplayFps) {
+            mpv.setPropertyDouble("display-fps-override", activeDisplayFps)
+        }
+    } else {
+        mpv.setPropertyDouble("display-fps-override", 0.0)
+    }
+}
+
+fun applyInterpolation(
+    mpv: MPV?,
+    prefs: DecoderPreferences,
+    context: Context?,
+    playerView: AniyomiMPVView? = (context?.findActivity() as? PlayerActivity)?.player,
+) {
+    val enabled = prefs.smoothMotion().get()
+    val activity = context?.findActivity()
+
+    val currentSpeed = mpv?.getPropertyDouble("speed") ?: 1.0
+    val isHighSpeed = currentSpeed > HIGH_SPEED_THRESHOLD
+
+    if (enabled) {
+        val fpsLimit = prefs.interpolationFPSLimit().get()
+        val targetHz = activity?.setTargetRefreshRate(fpsLimit) ?: 0f
+        playerView?.applySurfaceFrameRate(targetHz)
+
+        if (prefs.tryHWDecoding().get() && mpv?.getPropertyString("hwdec") != "no") {
+            mpv?.setPropertyString("hwdec", resolveInterpolationHwdec(prefs))
+        }
+
+        mpv?.setPropertyString("vf", buildVFChain(prefs, bypassCpuDeband = isHighSpeed))
+        mpv?.setPropertyString("video-sync-max-audio-change", "0.125")
+        mpv?.setPropertyString("video-sync-max-video-change", "1")
+        mpv?.setPropertyString("tscale", prefs.interpolationMode().get().value)
+        mpv?.setPropertyString("interpolation-threshold", "-1")
+        mpv?.setPropertyString("gpu-dumb-mode", "no")
+        mpv?.setPropertyString("correct-pts", "yes")
+        if (!isHighSpeed) {
+            mpv?.setPropertyString("video-sync", "display-resample")
+            mpv?.setPropertyString("interpolation", "yes")
+        } else {
+            mpv?.setPropertyString("interpolation", "no")
+            mpv?.setPropertyString("video-sync", "audio")
+        }
+        syncInterpolationDisplayFps(mpv, prefs, context)
+        (activity as? PlayerActivity)?.scheduleDisplayFpsResync()
+    } else {
+        (activity as? PlayerActivity)?.cancelDisplayFpsResync()
+        if (prefs.tryHWDecoding().get() && mpv?.getPropertyString("hwdec") != "no") {
+            mpv?.setPropertyString("hwdec", resolveInterpolationHwdec(prefs))
+        }
+        mpv?.setPropertyString("vf", buildVFChain(prefs, bypassCpuDeband = isHighSpeed))
+        mpv?.setPropertyString("interpolation", "no")
+        mpv?.setPropertyString("video-sync", "audio")
+        mpv?.setPropertyString("video-sync-max-audio-change", "0.125")
+        mpv?.setPropertyString("video-sync-max-video-change", "1")
+        mpv?.setPropertyString("gpu-dumb-mode", "auto")
+        mpv?.setPropertyDouble("display-fps-override", 0.0)
+        playerView?.applySurfaceFrameRate(0f)
+        activity?.resetRefreshRate()
     }
 }
 // ANZ <--

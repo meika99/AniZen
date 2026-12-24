@@ -2,12 +2,18 @@ package eu.kanade.domain.ui.model
 
 import dev.icerock.moko.resources.StringResource
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.ank.AMR
 import tachiyomi.i18n.kmk.KMR
 
 enum class AppTheme(val titleRes: StringResource?) {
     DEFAULT(MR.strings.label_default),
     MONET(MR.strings.theme_monet),
     CUSTOM(KMR.strings.theme_custom),
+
+    // ANZ -->
+    CATPPUCCIN(MR.strings.theme_catppuccin),
+
+    // ANZ <--
     CLOUDFLARE(MR.strings.theme_cloudflare),
     COTTONCANDY(MR.strings.theme_cottoncandy),
     DOOM(MR.strings.theme_doom),
@@ -24,11 +30,20 @@ enum class AppTheme(val titleRes: StringResource?) {
     TIDAL_WAVE(MR.strings.theme_tidalwave),
     YINYANG(MR.strings.theme_yinyang),
     YOTSUBA(MR.strings.theme_yotsuba),
-    GOLDEN(KMR.strings.theme_golden),
+
+    // ANZ -->
+    TOKYONIGHT(AMR.strings.theme_tokyonight),
+    TAISON(AMR.strings.theme_taison),
+
+    // ANZ <--
     MONOCHROME(KMR.strings.theme_monochrome),
 
     // Deprecated
     DARK_BLUE(null),
     HOT_PINK(null),
     BLUE(null),
+
+    // ANZ -->
+    GOLDEN(null),
+    // ANZ <--
 }

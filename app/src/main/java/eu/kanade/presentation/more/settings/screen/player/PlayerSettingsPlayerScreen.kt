@@ -6,10 +6,8 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import eu.kanade.core.preference.asState
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.screen.SearchableSettings
@@ -17,13 +15,13 @@ import eu.kanade.tachiyomi.data.torrentServer.service.TorrentServerService
 import eu.kanade.tachiyomi.torrentServer.TorrentServerPreferences
 import eu.kanade.tachiyomi.ui.player.AMNIS
 import eu.kanade.tachiyomi.ui.player.JUST_PLAYER
+import eu.kanade.tachiyomi.ui.player.MPV_EX
 import eu.kanade.tachiyomi.ui.player.MPV_KT
 import eu.kanade.tachiyomi.ui.player.MPV_KT_PREVIEW
 import eu.kanade.tachiyomi.ui.player.MPV_PLAYER
 import eu.kanade.tachiyomi.ui.player.MPV_REMOTE
 import eu.kanade.tachiyomi.ui.player.MPV_REX
 import eu.kanade.tachiyomi.ui.player.MPV_RX
-import eu.kanade.tachiyomi.ui.player.MPV_EX
 import eu.kanade.tachiyomi.ui.player.MX_PLAYER
 import eu.kanade.tachiyomi.ui.player.MX_PLAYER_FREE
 import eu.kanade.tachiyomi.ui.player.MX_PLAYER_PRO
@@ -35,11 +33,12 @@ import eu.kanade.tachiyomi.ui.player.X_PLAYER
 import eu.kanade.tachiyomi.ui.player.settings.DecoderPreferences
 import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
 import eu.kanade.tachiyomi.ui.player.utils.DefaultStreamPreferenceStore
-import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.LocalHttpServerHolder
 import eu.kanade.tachiyomi.util.LocalHttpServerService
+import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toPersistentMap
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
@@ -116,10 +115,7 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
         decoderPreferences: DecoderPreferences,
     ): Preference.PreferenceGroup {
         val performanceProfile = decoderPreferences.performanceProfile()
-        val preloadMode = playerPreferences.preloadMode()
-        val networkAwareThrottling = playerPreferences.networkAwareThrottling()
-        val selfHealingLinks = playerPreferences.selfHealingLinks()
-        val intelligentBufferHandoff = playerPreferences.intelligentBufferHandoff()
+        val preloadNextEpisode = playerPreferences.preloadNextEpisode()
 
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.pref_category_player_performance),
@@ -132,28 +128,10 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
                         stringResource(it.titleRes)
                     }.toPersistentMap(),
                 ),
-                Preference.PreferenceItem.ListPreference(
-                    pref = preloadMode,
+                Preference.PreferenceItem.SwitchPreference(
+                    pref = preloadNextEpisode,
                     title = stringResource(MR.strings.pref_preload_mode),
                     subtitle = stringResource(MR.strings.pref_preload_mode_summary),
-                    entries = eu.kanade.tachiyomi.ui.player.PreloadMode.entries.associateWith {
-                        stringResource(it.titleRes)
-                    }.toPersistentMap(),
-                ),
-                Preference.PreferenceItem.SwitchPreference(
-                    pref = networkAwareThrottling,
-                    title = stringResource(MR.strings.pref_network_aware_throttling),
-                    subtitle = stringResource(MR.strings.pref_network_aware_throttling_summary),
-                ),
-                Preference.PreferenceItem.SwitchPreference(
-                    pref = selfHealingLinks,
-                    title = stringResource(MR.strings.pref_self_healing_links),
-                    subtitle = stringResource(MR.strings.pref_self_healing_links_summary),
-                ),
-                Preference.PreferenceItem.SwitchPreference(
-                    pref = intelligentBufferHandoff,
-                    title = stringResource(MR.strings.pref_intelligent_buffer_handoff),
-                    subtitle = stringResource(MR.strings.pref_intelligent_buffer_handoff_summary),
                 ),
             ),
         )
@@ -496,50 +474,75 @@ object PlayerSettingsPlayerScreen : SearchableSettings {
     private fun getTorrentServerGroup(
         torrentServerPreferences: TorrentServerPreferences,
     ): Preference.PreferenceGroup {
-        val scope = rememberCoroutineScope()
         val context = LocalContext.current
+        // ANZ -->
+        val enabledPref = torrentServerPreferences.enabled()
+        val enabled by enabledPref.collectAsState()
+        // ANZ <--
         val trackersPref = torrentServerPreferences.trackers()
         val trackers by trackersPref.collectAsState()
 
         return Preference.PreferenceGroup(
             title = stringResource(AMR.strings.pref_category_torrentserver),
-            preferenceItems = persistentListOf(
-                Preference.PreferenceItem.EditTextPreference(
-                    pref = torrentServerPreferences.port(),
-                    title = stringResource(AMR.strings.pref_torrentserver_port),
-                    onValueChanged = {
-                        try {
-                            Integer.parseInt(it)
-                            TorrentServerService.stop()
+            // ANZ -->
+            preferenceItems = (
+                listOf(
+                    Preference.PreferenceItem.SwitchPreference(
+                        pref = enabledPref,
+                        title = stringResource(AMR.strings.pref_torrentserver_enable),
+                        subtitle = stringResource(AMR.strings.pref_torrentserver_enable_summary),
+                        onValueChanged = {
+                            if (!it) {
+                                TorrentServerService.stop()
+                            }
                             true
-                        } catch (e: Exception) {
-                            false
-                        }
-                    },
-                ),
-                Preference.PreferenceItem.MultiLineEditTextPreference(
-                    pref = torrentServerPreferences.trackers(),
-                    title = context.stringResource(AMR.strings.pref_torrent_trackers),
-                    subtitle = trackersPref.asState(scope).value
-                        .lines().take(2)
-                        .joinToString(
-                            separator = "\n",
-                            postfix = if (trackersPref.asState(scope).value.lines().size > 2) "\n..." else "",
+                        },
+                    ),
+                ) + if (enabled) {
+                    listOf(
+                        Preference.PreferenceItem.EditTextPreference(
+                            pref = torrentServerPreferences.port(),
+                            title = stringResource(AMR.strings.pref_torrentserver_port),
+                            onValueChanged = {
+                                val port = it.toIntOrNull()
+                                if (port != null && port in 1..65535) {
+                                    TorrentServerService.stop()
+                                    true
+                                } else {
+                                    false
+                                }
+                            },
                         ),
-                    onValueChanged = {
-                        TorrentServerService.stop()
-                        true
-                    },
-                ),
-                Preference.PreferenceItem.TextPreference(
-                    title = stringResource(AMR.strings.pref_reset_torrent_trackers_string),
-                    enabled = remember(trackers) { trackers != trackersPref.defaultValue() },
-                    onClick = {
-                        trackersPref.delete()
-                        context.stringResource(MR.strings.requires_app_restart)
-                    },
-                ),
-            ),
+                        Preference.PreferenceItem.MultiLineEditTextPreference(
+                            pref = torrentServerPreferences.trackers(),
+                            title = context.stringResource(AMR.strings.pref_torrent_trackers),
+                            subtitle = remember(trackers) {
+                                val lines = trackers.lines()
+                                lines.take(2).joinToString(
+                                    separator = "\n",
+                                    postfix = if (lines.size > 2) "\n..." else "",
+                                )
+                            },
+                            onValueChanged = {
+                                TorrentServerService.stop()
+                                true
+                            },
+                        ),
+                        Preference.PreferenceItem.TextPreference(
+                            title = stringResource(AMR.strings.pref_reset_torrent_trackers_string),
+                            enabled = remember(trackers) { trackers != trackersPref.defaultValue() },
+                            onClick = {
+                                trackersPref.delete()
+                                TorrentServerService.stop()
+                                context.toast(MR.strings.requires_app_restart)
+                            },
+                        ),
+                    )
+                } else {
+                    emptyList()
+                }
+                ).toImmutableList(),
+            // ANZ <--
         )
     }
 

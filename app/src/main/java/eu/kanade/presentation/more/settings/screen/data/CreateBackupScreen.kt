@@ -1,6 +1,5 @@
 package eu.kanade.presentation.more.settings.screen.data
 
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -25,12 +24,18 @@ import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.flow.update
+import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.core.common.storage.displayablePath
+import tachiyomi.domain.storage.service.StorageManager
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.ank.AMR
 import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.components.LazyColumnWithAction
 import tachiyomi.presentation.core.components.SectionCard
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 class CreateBackupScreen : Screen() {
 
@@ -45,11 +50,15 @@ class CreateBackupScreen : Screen() {
             contract = ActivityResultContracts.CreateDocument("application/*"),
         ) {
             if (it != null) {
-                context.contentResolver.takePersistableUriPermission(
-                    it,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                )
+                try {
+                    context.contentResolver.takePersistableUriPermission(
+                        it,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                } catch (_: SecurityException) {
+                    // Non-persistable URIs still allow immediate write.
+                }
                 model.createBackup(context, it)
                 navigator.pop()
             }
@@ -70,11 +79,31 @@ class CreateBackupScreen : Screen() {
                 actionEnabled = state.options.canCreate(),
                 onClickAction = {
                     if (!BackupCreateJob.isManualJobRunning(context)) {
-                        try {
-                            chooseBackupDir.launch(BackupCreator.getFilename())
-                        } catch (e: ActivityNotFoundException) {
-                            context.toast(MR.strings.file_picker_error)
+                        // ANZ -->
+                        val filename = BackupCreator.getFilename()
+                        val createDocIntent = Intent(Intent.ACTION_CREATE_DOCUMENT)
+                            .setType("application/*")
+                        val fallbackCreate = {
+                            val storageManager = Injekt.get<StorageManager>()
+                            val file = StorageManager.createFallbackBackupFile(context, storageManager, filename)
+                            if (file != null) {
+                                model.createBackup(context, file.uri)
+                                context.toast(context.stringResource(AMR.strings.backup_saved_to, file.displayablePath))
+                                navigator.pop()
+                            } else {
+                                context.toast(MR.strings.file_picker_error)
+                            }
                         }
+                        if (StorageManager.isFilePickerAvailable(context, createDocIntent)) {
+                            try {
+                                chooseBackupDir.launch(filename)
+                            } catch (_: Exception) {
+                                fallbackCreate()
+                            }
+                        } else {
+                            fallbackCreate()
+                        }
+                        // ANZ <--
                     } else {
                         context.toast(MR.strings.backup_in_progress)
                     }
