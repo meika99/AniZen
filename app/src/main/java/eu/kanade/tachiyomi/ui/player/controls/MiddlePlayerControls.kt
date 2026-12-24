@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.player.controls
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -101,7 +102,7 @@ fun MiddlePlayerControls(
     ) {
         // ANZ -->
         when {
-            (isLoading || isLoadingEpisode) && showLoadingCircle -> {
+            isLoading && showLoadingCircle -> {
                 Box(Modifier.size(PLAY_SIZE), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(54.dp),

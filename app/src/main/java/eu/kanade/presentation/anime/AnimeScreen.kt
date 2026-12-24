@@ -78,11 +78,6 @@ import androidx.compose.ui.draw.clip
 // ANZ <--
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.snap
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.material3.FabPosition
 import kotlin.math.roundToInt
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.luminance
@@ -94,7 +89,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastAll
 import androidx.compose.ui.util.fastAny
@@ -166,7 +160,6 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 import java.time.Instant
-import kotlin.math.roundToInt
 import tachiyomi.presentation.core.util.collectAsState as collectAsStatePref
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.ArrowForward
@@ -682,15 +675,6 @@ private fun AnimeScreenSmallImpl(
                     // ANZ -->
                     androidx.compose.foundation.layout.BoxWithConstraints {
                         val containerHeight = with(density) { maxHeight.roundToPx() } // ANZ
-                        LazyColumn(
-                            modifier = Modifier.fillMaxHeight(),
-                            state = episodeListState,
-                            contentPadding = PaddingValues(
-                                start = contentPadding.calculateStartPadding(layoutDirection),
-                                end = contentPadding.calculateEndPadding(layoutDirection),
-                                bottom = contentPadding.calculateBottomPadding(),
-                            ),
-                        ) {
                             LazyColumn(
                                 modifier = Modifier
                                     .fillMaxHeight()
