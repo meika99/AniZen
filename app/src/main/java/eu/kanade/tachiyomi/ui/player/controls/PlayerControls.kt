@@ -17,6 +17,10 @@
 
 package eu.kanade.tachiyomi.ui.player.controls
 
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.Column
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -757,7 +761,7 @@ fun PlayerControls(
                 ThumbnailPreview(
                     visible = isSeekingUI,
                     image = thumbnailImage,
-                    positionS = seekPosition.toLong(),
+                    positionSProvider = { seekPosition.toLong() },
                     durationS = (duration ?: 0).toLong(),
                     chapters = chaptersList,
                     modifier = Modifier.fillMaxWidth().constrainAs(thumbnail) {
