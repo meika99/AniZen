@@ -632,7 +632,14 @@ class MainActivity : BaseActivity() {
             lifecycleScope.launch { HomeScreen.openTab(tabToOpen) }
         }
 
-        ready = true
+        // ANZ --> al abrir la app en la Biblioteca se mantiene el logo de inicio hasta que la Biblioteca
+        // termine de cargar (ella pone ready = true); asi no se ve el circulo de carga. Maximo 5 s.
+        val waitForLibrary = intent.action == Intent.ACTION_MAIN &&
+            tabToOpen == null &&
+            Injekt.get<eu.kanade.domain.ui.UiPreferences>().startScreen().get() ==
+            eu.kanade.domain.ui.model.StartScreen.LIBRARY
+        if (!waitForLibrary) ready = true
+        // ANZ <--
         return true
     }
 
