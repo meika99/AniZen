@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.library
 
+import kotlinx.coroutines.flow.withIndex
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -205,7 +206,9 @@ class LibraryScreenModel(
     init {
         screenModelScope.launchIO {
             combine(
-                state.map { it.searchQuery }.debounce(SEARCH_DEBOUNCE_MILLIS),
+                // ANZ --> sin espera al abrir (sin busqueda); la pausa solo aplica mientras se escribe
+                state.map { it.searchQuery }.debounce { if (it == null) 0L else SEARCH_DEBOUNCE_MILLIS },
+                // ANZ <--
                 combine(getLibraryFlow(), getTracksPerAnime.subscribe(), ::Pair),
                 combine(
                     getTrackingFilterFlow(),
@@ -633,7 +636,9 @@ class LibraryScreenModel(
             getAnimelibItemPreferencesFlow(),
             getSourcesWithFavoriteCount.subscribe(),
             libraryPreferences.animeFolderMap().changes(),
-            downloadCache.changes.debounce(500L),
+            // ANZ --> el primer aviso pasa de inmediato; los siguientes se siguen agrupando
+            downloadCache.changes.withIndex().debounce { if (it.index == 0) 0L else 500L },
+            // ANZ <--
         ) { libraryMangaList, prefs, sources, folderMapStringSet, _ ->
             val animeSourceUrlMap = libraryMangaList.associate { (it.anime.source to it.anime.url) to it.id }
             val folderMap = mutableMapOf<Long, Long>()
