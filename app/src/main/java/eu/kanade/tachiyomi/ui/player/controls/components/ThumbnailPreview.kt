@@ -43,19 +43,19 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.vivvvek.seeker.Segment
 import `is`.xyz.mpv.Utils
 
-// ANZ -->
-// From Animiru / AFinity TrickplayPreview
 @SuppressLint("UnusedBoxWithConstraintsScope")
 @Composable
 fun ThumbnailPreview(
     visible: Boolean,
     image: ImageBitmap?,
-    positionS: Long,
+    positionSProvider: () -> Long,
     durationS: Long,
     chapters: List<Segment>,
     modifier: Modifier = Modifier,
@@ -211,4 +211,3 @@ fun ThumbnailPreview(
         }
     }
 }
-// ANZ <--

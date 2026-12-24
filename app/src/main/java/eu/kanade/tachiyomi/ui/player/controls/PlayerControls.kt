@@ -576,6 +576,7 @@ fun PlayerControls(
                         },
                         chapters = chaptersList,
                     )
+                    }
                 }
                 // ANZ <--
                 val mediaTitle by viewModel.mediaTitle.collectAsState()
