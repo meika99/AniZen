@@ -96,7 +96,6 @@ import eu.kanade.tachiyomi.ui.player.settings.AudioPreferences
 import eu.kanade.tachiyomi.ui.player.settings.GesturePreferences
 import eu.kanade.tachiyomi.ui.player.settings.PlayerPreferences
 import eu.kanade.tachiyomi.ui.player.settings.SubtitlePreferences
-import exh.log.InterpolationStatsOverlay
 import `is`.xyz.mpv.MPV
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.collections.immutable.persistentListOf
