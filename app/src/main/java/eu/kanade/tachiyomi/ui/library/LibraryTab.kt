@@ -501,6 +501,13 @@ data object LibraryTab : Tab {
 
         LaunchedEffect(state.isLoading) {
             if (!state.isLoading) {
+                // ANZ --> espera la primera portada (maximo 1 s) para no mostrar la pagina a medio cargar
+                if (!state.isLibraryEmpty) {
+                    kotlinx.coroutines.withTimeoutOrNull(1000) {
+                        eu.kanade.presentation.library.components.HomeFirstCover.loaded.await()
+                    }
+                }
+                // ANZ <--
                 (context as? MainActivity)?.ready = true
                 // AM (DISCORD) -->
                 DiscordRPCService.setAnimeScreen(context, DiscordScreen.APP)

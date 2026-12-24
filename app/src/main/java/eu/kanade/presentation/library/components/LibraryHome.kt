@@ -1411,6 +1411,11 @@ private fun Hero(
 }
 
 @OptIn(ExperimentalFoundationApi::class)
+/** Se completa cuando la primera portada del carrusel ya cargo (el logo de inicio la espera). */
+internal object HomeFirstCover {
+    val loaded = kotlinx.coroutines.CompletableDeferred<Unit>()
+}
+
 @Composable
 private fun HeroCard(
     item: LibraryItem,
@@ -1472,7 +1477,10 @@ private fun HeroCard(
             shape = RectangleShape,
             shouldExtractColor = true,
             // ANZ --> the backdrop paints itself with the colours of this very cover
-            onCoverLoaded = { loaded, result -> CoverTonesCache.request(loaded, result) },
+            onCoverLoaded = { loaded, result ->
+                CoverTonesCache.request(loaded, result)
+                HomeFirstCover.loaded.complete(Unit)
+            },
             // ANZ <--
             measureRatio = false,
             ratio = ratio,
