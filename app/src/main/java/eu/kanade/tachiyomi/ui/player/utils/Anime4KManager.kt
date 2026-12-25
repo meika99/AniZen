@@ -322,6 +322,12 @@ vec4 hook() {
     float line = smoothstep(0.045, 0.26, v / (around + 0.10 + 0.13 * dark));
     target *= 1.0 - AZ_LINE * line * (1.0 - 0.55 * dark);
 
+    // Detalle: realza la textura fina (fondos, pelo, ropa) con las mismas lecturas. No toca lineas ni ruido.
+    // Aclara mucho menos de lo que oscurece, para no crear bordes blancos.
+    float d = min(lc - around, (lc - around) * 0.3);
+    float tw = smoothstep(0.006, 0.025, abs(d)) * (1.0 - smoothstep(0.08, 0.20, abs(d)));
+    target = max(target + 1.00 * d * tw * (1.0 - smoothstep(0.09, 0.20, range)) * (1.0 - line) * (1.0 - 0.7 * dark), 0.0);
+
     rgb = target < lf ? rgb * (target / max(lf, 0.0005)) : rgb + (target - lf);
     // Vibrance: sube mas la saturacion de los colores apagados.
     float lum = az_luma(rgb);
