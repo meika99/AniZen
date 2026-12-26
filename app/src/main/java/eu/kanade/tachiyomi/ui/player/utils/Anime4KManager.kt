@@ -362,31 +362,6 @@ vec4 hook() {
 
     return vec4(rgb, c0.a);
 }
-
-//!DESC AniZen Lite contorno
-//!HOOK OUTPUT
-//!BIND HOOKED
-
-// Engrosa un poco los contornos ya pintados (1 px). Si hay tinta a ambos lados es un hueco entre
-// dos trazos o un detalle fino, y se deja abierto para que las lineas no se peguen.
-#define AZ_GROW 0.70
-
-float az_l(vec2 off) {
-    return dot(HOOKED_texOff(off).rgb, vec3(0.299, 0.587, 0.114));
-}
-
-vec4 hook() {
-    vec4 c0 = HOOKED_tex(HOOKED_pos);
-    float l = dot(c0.rgb, vec3(0.299, 0.587, 0.114));
-    float a = az_l(vec2(-0.85, -0.25));
-    float b = az_l(vec2(0.85, 0.25));
-    float c = az_l(vec2(0.25, -0.85));
-    float d = az_l(vec2(-0.25, 0.85));
-    float near = min(min(a, b), min(c, d));
-    float gap = max(1.0 - smoothstep(0.20, 0.45, max(a, b)), 1.0 - smoothstep(0.20, 0.45, max(c, d)));
-    float grow = (1.0 - smoothstep(0.08, 0.50, near)) * smoothstep(0.08, 0.60, l - near) * (1.0 - gap);
-    return vec4(c0.rgb * (1.0 - AZ_GROW * grow), c0.a);
-}
 """
     }
 
