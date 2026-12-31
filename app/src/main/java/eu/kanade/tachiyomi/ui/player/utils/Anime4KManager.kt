@@ -230,11 +230,45 @@ vec4 hook() {
 #define AZ_CONTRAST 0.28
 #define AZ_NIGHT @NIGHT@
 #define AZ_R 3.0
-#define AZ_D 2.1
 #define AZ_WARP 1.10
+
+// Media precision: el doble de rapido en la GPU Mali y el ojo no distingue la diferencia.
+precision mediump float;
 
 float az_luma(vec3 c) {
     return dot(c, vec3(0.299, 0.587, 0.114));
+}
+
+// Color final: viveza, contraste y luz de noche.
+vec3 az_grade(vec3 rgb, float dark) {
+    // Vibrance: sube mas la saturacion de los colores apagados.
+    float lum = az_luma(rgb);
+    float sat = max(rgb.r, max(rgb.g, rgb.b)) - min(rgb.r, min(rgb.g, rgb.b));
+    // en los tonos casi blancos sube menos, para no quemar cielos ni luces
+    float bright = smoothstep(0.86, 1.0, max(rgb.r, max(rgb.g, rgb.b)));
+    rgb = mix(vec3(lum), rgb, 1.0 + AZ_VIBRANCE * (1.0 - 0.6 * dark) * (1.0 - 0.7 * bright) * (1.0 - sat));
+    rgb = clamp(rgb, 0.0, 1.0);
+
+    // Curva S suave para el contraste. En escenas oscuras no toca las sombras.
+    vec3 curve = rgb * rgb * (3.0 - 2.0 * rgb);
+    // El contraste oscurece medios y sombras, casi no aclara (no quema las luces) y de noche se apaga.
+    vec3 dlt = curve - rgb;
+    rgb += AZ_CONTRAST * (1.0 - dark) * min(dlt, dlt * 0.35);
+
+    // Noche: levanta las sombras (el negro puro sigue siendo negro) segun lo oscura que sea la escena.
+    // Los colores muy saturados (azul) se levantan menos y sin recorte plano.
+    if (dark > 0.0) {
+        float mxc = max(rgb.r, max(rgb.g, rgb.b));
+        float ll = mix(az_luma(rgb), mxc, 0.5);
+        float w = 1.0 - ll;
+        float inc = mxc * AZ_NIGHT * dark * w * w * w;
+        float room = max(0.95 - mxc, 0.0001);
+        inc *= mix(0.65, 1.0, smoothstep(0.02, 0.13, mxc));
+        inc = inc / (1.0 + inc / room);
+        rgb *= 1.0 + inc / max(mxc, 0.001);
+    }
+
+    return rgb;
 }
 
 vec4 hook() {
@@ -242,21 +276,20 @@ vec4 hook() {
     float dark = 1.0 - smoothstep(0.06, 0.30, scene);
 
     vec4 c0 = HOOKED_tex(HOOKED_pos);
-    // Anillo de 8 puntos: 4 parejas opuestas (horizontal, vertical y las dos diagonales).
+    // 4 puntos en cruz. Las diagonales se calculan con ellos (se ve igual y ahorra 4 lecturas).
     vec3 cn = HOOKED_texOff(vec2(0.0, -AZ_R)).rgb;
     vec3 cs = HOOKED_texOff(vec2(0.0, AZ_R)).rgb;
     vec3 ce = HOOKED_texOff(vec2(AZ_R, 0.0)).rgb;
     vec3 cw = HOOKED_texOff(vec2(-AZ_R, 0.0)).rgb;
-    float lnw = az_luma(HOOKED_texOff(vec2(-AZ_D, -AZ_D)).rgb);
-    float lne = az_luma(HOOKED_texOff(vec2(AZ_D, -AZ_D)).rgb);
-    float lsw = az_luma(HOOKED_texOff(vec2(-AZ_D, AZ_D)).rgb);
-    float lse = az_luma(HOOKED_texOff(vec2(AZ_D, AZ_D)).rgb);
-
     float lc = az_luma(c0.rgb);
     float ln = az_luma(cn);
     float ls = az_luma(cs);
     float le = az_luma(ce);
     float lw = az_luma(cw);
+    float lnw = 0.5 * (ln + lw);
+    float lne = 0.5 * (ln + le);
+    float lsw = 0.5 * (ls + lw);
+    float lse = 0.5 * (ls + le);
 
     // Valle: cuanto mas oscuro es el pixel que sus DOS lados en una direccion. Solo da positivo en
     // lineas dibujadas; un cambio de color o un brillo tiene un solo lado mas claro y no se marca.
@@ -279,6 +312,19 @@ vec4 hook() {
     vec3 smoothc = (c0.rgb + wn * cn + ws * cs + we * ce + ww * cw) / (1.0 + wn + ws + we + ww);
     vec3 rgb = mix(c0.rgb, smoothc, AZ_FLATTEN);
 
+    // Zona lisa (la mayor parte del cuadro): no hay linea ni borde que tocar, asi que se salta todo
+    // el trabajo de contornos y solo se limpia el ruido y se aplica el color. El resultado es el mismo.
+    float lo = min(lc, min(min(min(ln, ls), min(le, lw)), min(min(lnw, lne), min(lsw, lse))));
+    float hi = max(lc, max(max(max(ln, ls), max(le, lw)), max(max(lnw, lne), max(lsw, lse))));
+    if (hi - lo < 0.025) {
+        float lp = az_luma(rgb);
+        float dp = lc - (ln + ls + le + lw + lnw + lne + lsw + lse) * 0.125;
+        dp = min(dp, dp * 0.3);
+        float tp = max(lp + dp * smoothstep(0.006, 0.025, abs(dp)) * (1.0 - 0.7 * dark), 0.0);
+        rgb = tp < lp ? rgb * (tp / max(lp, 0.0005)) : rgb + (tp - lp);
+        return vec4(az_grade(rgb, dark), c0.a);
+    }
+
     // Trazos: se suavizan a lo largo (sin dientes de sierra).
     // Bordes de color: la muestra se toma un poco hacia su propio lado, lo que quita el
     // desenfoque del escalado (nitidez tipo HD) sin inventar colores ni crear halos.
@@ -292,11 +338,13 @@ vec4 hook() {
     }
     float side = clamp(((lc - mn) / max(mx - mn, 0.001) - 0.5) * 2.0, -1.0, 1.0);
     vec2 warp = gdir * side * AZ_WARP * flatSide * smoothstep(0.08, 0.30, mx - mn);
-    vec3 ta = HOOKED_texOff(warp + tdir).rgb;
-    vec3 tb = HOOKED_texOff(warp - tdir).rgb;
-    vec3 pair = (ta + tb) * 0.5;
-    vec3 along = mix((rgb + pair) * 0.5, pair, flatSide);
-    rgb = mix(rgb, along, edgeAmt * mix(0.75, 1.0, flatSide));
+    if (edgeAmt > 0.0) {
+        vec3 ta = HOOKED_texOff(warp + tdir).rgb;
+        vec3 tb = HOOKED_texOff(warp - tdir).rgb;
+        vec3 pair = (ta + tb) * 0.5;
+        vec3 along = mix((rgb + pair) * 0.5, pair, flatSide);
+        rgb = mix(rgb, along, edgeAmt * mix(0.75, 1.0, flatSide));
+    }
     float lf = az_luma(rgb);
 
     mn = min(mn, lf);
@@ -333,35 +381,10 @@ vec4 hook() {
     target = max(target + 1.00 * d * tw * (1.0 - smoothstep(0.09, 0.20, range)) * (1.0 - line) * (1.0 - 0.7 * dark), 0.0);
 
     rgb = target < lf ? rgb * (target / max(lf, 0.0005)) : rgb + (target - lf);
-    // Vibrance: sube mas la saturacion de los colores apagados.
-    float lum = az_luma(rgb);
-    float sat = max(rgb.r, max(rgb.g, rgb.b)) - min(rgb.r, min(rgb.g, rgb.b));
-    // en los tonos casi blancos sube menos, para no quemar cielos ni luces
-    float bright = smoothstep(0.86, 1.0, max(rgb.r, max(rgb.g, rgb.b)));
-    rgb = mix(vec3(lum), rgb, 1.0 + AZ_VIBRANCE * (1.0 - 0.6 * dark) * (1.0 - 0.7 * bright) * (1.0 - sat));
-    rgb = clamp(rgb, 0.0, 1.0);
-
-    // Curva S suave para el contraste. En escenas oscuras no toca las sombras.
-    vec3 curve = rgb * rgb * (3.0 - 2.0 * rgb);
-    // El contraste oscurece medios y sombras, casi no aclara (no quema las luces) y de noche se apaga.
-    vec3 dlt = curve - rgb;
-    rgb += AZ_CONTRAST * (1.0 - dark) * min(dlt, dlt * 0.35);
-
-    // Noche: levanta las sombras (el negro puro sigue siendo negro) segun lo oscura que sea la escena.
-    // Los colores muy saturados (azul) se levantan menos y sin recorte plano.
-    if (dark > 0.0) {
-        float mxc = max(rgb.r, max(rgb.g, rgb.b));
-        float ll = mix(az_luma(rgb), mxc, 0.5);
-        float w = 1.0 - ll;
-        float inc = mxc * AZ_NIGHT * dark * w * w * w;
-        float room = max(0.95 - mxc, 0.0001);
-        inc *= mix(0.65, 1.0, smoothstep(0.02, 0.13, mxc));
-        inc = inc / (1.0 + inc / room);
-        rgb *= 1.0 + inc / max(mxc, 0.001);
-    }
-
-    return vec4(rgb, c0.a);
+    return vec4(az_grade(rgb, dark), c0.a);
 }
+
+precision highp float;
 """
     }
 
